@@ -1,0 +1,49 @@
+# --- Rahasia & lingkungan ---
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# --- Database lokal ---
+*.db
+*.sqlite
+*.sqlite3
+data/*.db
+
+# --- Flutter / Dart ---
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+
+# --- Android ---
+.gradle/
+local.properties
+*.jks
+*.keystore
+
+# --- Editor & OS ---
+.vscode/
+.DS_Store
+Thumbs.db
+
+# --- Cadangan & arsip ---
+*.bak
+*.zip
+*.tar.gz
