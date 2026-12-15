@@ -32,9 +32,9 @@ Setiap tahap dirancang supaya:
 | Tahap | Nama | Status | Commit |
 |---|---|---|---|
 | 0 | Fondasi proyek | ✅ Selesai | `8870c96` |
-| 1 | Dokumen arsitektur & roadmap | 🔄 Sedang dikerjakan | — |
-| 2 | Kerangka backend FastAPI | ⬜ Belum | — |
-| 3 | Database & migrasi awal | ⬜ Belum | — |
+| 1 | Dokumen arsitektur & roadmap | ✅ Selesai | `422bede` |
+| 2 | Kerangka backend FastAPI | ✅ Selesai | `083d0eb` |
+| 3 | Database & migrasi awal | 🔄 Sedang dikerjakan | — |
 | 4 | Autentikasi pengguna | ⬜ Belum | — |
 | 5 | Akun & kategori | ⬜ Belum | — |
 | 6 | Transaksi manual | ⬜ Belum | — |
@@ -104,9 +104,9 @@ git commit -m "Tahap 0: fondasi proyek Finance Intelligence AI"
 
 ---
 
-## Tahap 1 — Dokumen arsitektur & roadmap 🔄
+## Tahap 1 — Dokumen arsitektur & roadmap ✅
 
-**Status:** Sedang dikerjakan.
+**Status:** Selesai — commit `422bede` "Tahap 1: dokumen arsitektur dan roadmap"
 
 **Tujuan:** Menuliskan seluruh rancangan sebelum menulis kode, supaya keputusan teknis bisa ditinjau dan disetujui lebih dulu — bukan ditemukan di tengah pembangunan.
 
@@ -126,18 +126,20 @@ git commit -m "Tahap 1: dokumen arsitektur dan roadmap"
 **Hasil yang diharapkan:** Dua dokumen lengkap di repo, README menautkannya, tidak ada kode aplikasi.
 
 **Kriteria terima:**
-- [ ] `ARCHITECTURE.md` memuat seluruh 13 bagian yang disetujui
-- [ ] `ROADMAP.md` memuat Tahap 0–17, masing-masing dengan tujuan, lingkup, file, perintah, hasil, dan kriteria terima
-- [ ] `README.md` menautkan kedua dokumen
-- [ ] Tidak ada kode aplikasi yang ditambahkan
-- [ ] Tidak ada angka kuota/harga yang disajikan sebagai fakta tanpa penanda "perlu diverifikasi"
-- [ ] Commit dibuat dengan pesan `Tahap 1: dokumen arsitektur dan roadmap`
+- [x] `ARCHITECTURE.md` memuat seluruh 13 bagian yang disetujui
+- [x] `ROADMAP.md` memuat Tahap 0–17, masing-masing dengan tujuan, lingkup, file, perintah, hasil, dan kriteria terima
+- [x] `README.md` menautkan kedua dokumen
+- [x] Tidak ada kode aplikasi yang ditambahkan
+- [x] Tidak ada angka kuota/harga yang disajikan sebagai fakta tanpa penanda "perlu diverifikasi"
+- [x] Commit dibuat dengan pesan `Tahap 1: dokumen arsitektur dan roadmap`
 
 **Batasan tahap ini:** Dokumen hanya rancangan. Sebagian isi (versi paket, nama model AI, harga) sengaja dibiarkan terbuka dan wajib diverifikasi pada tahap terkait.
 
 ---
 
-## Tahap 2 — Kerangka backend FastAPI ⬜
+## Tahap 2 — Kerangka backend FastAPI ✅
+
+**Status:** Selesai — commit `083d0eb` "Tahap 2: kerangka backend FastAPI"
 
 **Tujuan:** Membuat backend yang bisa dijalankan dan menjawab pemeriksaan kesehatan, sebagai tempat menempelkan seluruh fitur berikutnya.
 
@@ -168,15 +170,17 @@ curl http://127.0.0.1:8000/health
 **Hasil yang diharapkan:** Server berjalan, `/health` menjawab `{"status":"ok"}`, `/docs` bisa dibuka, tes dan lint lulus.
 
 **Kriteria terima:**
-- [ ] `pytest` lulus tanpa kegagalan
-- [ ] `ruff check .` tidak menemukan masalah
-- [ ] `GET /health` menjawab status ok
-- [ ] `/docs` menampilkan dokumentasi API
-- [ ] Konfigurasi terbaca dari `.env`; tidak ada rahasia di dalam kode
-- [ ] Error yang tidak tertangani menghasilkan bentuk JSON seragam, bukan jejak kode mentah
-- [ ] Versi paket yang dipasang dicatat di `requirements.txt` (bukan tebakan)
+- [x] `pytest` lulus tanpa kegagalan
+- [x] `ruff check .` tidak menemukan masalah
+- [x] `GET /health` menjawab status ok
+- [x] `/docs` menampilkan dokumentasi API
+- [x] Konfigurasi terbaca dari `.env`; tidak ada rahasia di dalam kode
+- [x] Error yang tidak tertangani menghasilkan bentuk JSON seragam, bukan jejak kode mentah
+- [x] Versi paket yang dipasang dicatat di `requirements.txt` (bukan tebakan)
 
-**Catatan risiko:** Kalau ada paket yang belum mendukung Python 3.14, dicatat di laporan tahap ini dan diselesaikan dengan venv Python 3.12/3.13.
+**Catatan risiko — SELESAI:** Risiko R7 (paket belum mendukung Python 3.14) ternyata **tidak terjadi**. Seluruh dependensi terpasang dan berjalan di Python 3.14.3; semua wheel berlabel `cp314` atau `py3-none-any`. Tidak perlu venv Python 3.12/3.13.
+
+**Hasil tes yang benar-benar dijalankan:** `pytest` 14 lulus, `ruff check .` bersih, `ruff format --check .` bersih, `mypy app` bersih, dan uvicorn sungguhan menjawab `GET /health` → 200, `/api/v1/health` → 200, `/docs` → 200, alamat salah → 404 dengan bentuk error seragam.
 
 **Pesan commit:** `Tahap 2: kerangka backend FastAPI`
 

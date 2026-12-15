@@ -1372,29 +1372,31 @@ Supaya perpindahan ini murah, aturan berikut berlaku sejak awal:
 
 ## 11. Daftar dependensi
 
-> ⚠️ **Semua nomor versi di bawah perlu diverifikasi saat instalasi.** Nomor versi tidak dicantumkan di sini karena menuliskannya tanpa memeriksa akan menjadi tebakan. Versi yang benar akan dipatok di `requirements.txt` dan `pubspec.yaml` saat tahap pemasangan, dengan menjalankan `pip index versions` / `flutter pub add` untuk melihat versi yang benar-benar tersedia.
+> ⚠️ **Nomor versi paket Python sudah dipatok** di `requirements.txt` — bukan tebakan, melainkan versi yang benar-benar terpasang dan teruji pada Python 3.14.3 (Tahap 2). Nomor versi paket **Flutter** belum dipatok; itu diperiksa di Tahap 12 dengan `flutter pub add`, supaya tidak menuliskan versi yang belum diperiksa.
 
 ### 11.1 Backend (Python)
 
-| Paket | Fungsi |
-|---|---|
-| `fastapi` | Kerangka API |
-| `uvicorn[standard]` | Server yang menjalankan FastAPI |
-| `pydantic` + `pydantic-settings` | Validasi data & pembacaan konfigurasi dari `.env` |
-| `sqlalchemy` | ORM — jembatan antara kode Python dan database |
-| `alembic` | Migrasi database (perubahan skema yang terkendali) |
-| `argon2-cffi` | Hash kata sandi Argon2id |
-| `python-jose[cryptography]` atau `pyjwt` | Membuat & memeriksa JWT — **pilih satu saat implementasi** |
-| `python-multipart` | Menerima unggahan berkas (audio) |
-| `httpx` | Memanggil API Gemini |
-| `faster-whisper` | Transkripsi suara lokal |
-| `python-dateutil` | Penguraian tanggal dalam bahasa alami |
-| `pytest`, `pytest-asyncio`, `pytest-cov` | Pengujian |
-| `ruff` | Lint & format |
-| `mypy` | Pemeriksa tipe |
-| `psycopg[binary]` | Driver PostgreSQL (untuk saat rilis) |
+Versi yang sudah terpasang dan teruji ada di `requirements.txt`. Tabel berikut menjelaskan **untuk apa** setiap paket dipakai.
 
-**Catatan penting soal Python 3.14:** sebagian paket mungkin belum menyediakan versi yang siap untuk Python 3.14 saat dipasang. Kalau ada yang gagal dipasang, pilihannya: memakai versi paket yang lebih baru, atau menyiapkan Python 3.12/3.13 lewat venv terpisah untuk proyek ini. Ini akan ketahuan pada Tahap 2 dan dilaporkan apa adanya.
+| Paket | Fungsi | Status |
+|---|---|---|
+| `fastapi` | Kerangka API | ✅ Terpasang (Tahap 2) |
+| `uvicorn[standard]` | Server yang menjalankan FastAPI | ✅ Terpasang (Tahap 2) |
+| `pydantic` + `pydantic-settings` | Validasi data & pembacaan konfigurasi dari `.env` | ✅ Terpasang (Tahap 2) |
+| `sqlalchemy` | ORM — jembatan antara kode Python dan database | ✅ Terpasang (Tahap 3) |
+| `alembic` | Migrasi database (perubahan skema yang terkendali) | ✅ Terpasang (Tahap 3) |
+| `argon2-cffi` | Hash kata sandi Argon2id | Belum (Tahap 4) |
+| `python-jose[cryptography]` atau `pyjwt` | Membuat & memeriksa JWT — **pilih satu saat implementasi** | Belum (Tahap 4) |
+| `python-multipart` | Menerima unggahan berkas (audio) | Belum (Tahap 11) |
+| `httpx` | Memanggil API Gemini | ✅ Terpasang (Tahap 2, dipakai juga oleh TestClient) |
+| `faster-whisper` | Transkripsi suara lokal | Belum (Tahap 11) |
+| `python-dateutil` | Penguraian tanggal dalam bahasa alami | Belum (Tahap 9) |
+| `pytest`, `pytest-cov` | Pengujian | ✅ Terpasang (Tahap 2) |
+| `ruff` | Lint & format | ✅ Terpasang (Tahap 2) |
+| `mypy` | Pemeriksa tipe | ✅ Terpasang (Tahap 2) |
+| `psycopg[binary]` | Driver PostgreSQL (untuk saat rilis) | Belum (Tahap 17) |
+
+**Catatan soal Python 3.14 — sudah diverifikasi (Tahap 2, 2026-02-15):** kekhawatiran bahwa sebagian paket belum mendukung Python 3.14 **ternyata tidak terjadi**. Seluruh dependensi backend terpasang dan berjalan di Python 3.14.3 pada mesin pengembangan; semua wheel berlabel `cp314` atau `py3-none-any`, sehingga tidak ada yang perlu dikompilasi dari sumber. Versi yang terpasang dan teruji dipatok di `requirements.txt`. Kalau di mesin lain nanti muncul masalah pemasangan, jalan keluarnya tetap sama: memakai versi paket yang lebih baru, atau menyiapkan venv Python 3.12/3.13.
 
 **Catatan ukuran:** `faster-whisper` mengunduh berkas model yang ukurannya berbeda-beda per pilihan model (`STT_MODEL=small` di `.env.example`). Ukuran tepatnya **perlu diverifikasi** saat pemasangan.
 
@@ -1435,7 +1437,7 @@ Setiap risiko ditulis beserta tingkat dampaknya dan langkah nyata untuk menguran
 | R4 | **STT salah dengar** bahasa Indonesia (angka terutama) | Tinggi | Sedang-tinggi | Teks transkripsi selalu ditampilkan dulu untuk dikoreksi; jumlah tetap divalidasi kode; mode lokal tidak bergantung internet |
 | R5 | **Biaya AI membengkak** | Sedang | Sedang | Batas permintaan harian; batas panjang teks; AI hanya untuk ekstraksi & ringkasan; aplikasi tetap berguna tanpa AI |
 | R6 | **Prediksi menyesatkan** pengguna | Tinggi | Sedang | Minimal 2–3 bulan data; asumsi wajib ditampilkan; tiga skenario (bukan satu angka); prediksi disimpan untuk diukur akurasinya; peringatan defisit ditulis jelas |
-| R7 | **Paket Python belum siap untuk Python 3.14** | Sedang | Sedang | Diketahui pada Tahap 2; kalau terjadi, siapkan venv dengan Python 3.12/3.13 |
+| R7 | **Paket Python belum siap untuk Python 3.14** | Sedang | Sedang | ✅ **Tidak terjadi** — diverifikasi Tahap 2: seluruh dependensi backend berjalan di Python 3.14.3. Kalau muncul di mesin lain, siapkan venv Python 3.12/3.13 |
 | R8 | **Pindah SQLite → PostgreSQL memunculkan bug** | Sedang | Rendah-sedang | Semua lewat ORM; migrasi diuji di kedua database sebelum rilis |
 | R9 | **Perhitungan uang salah** | **Sangat tinggi** | Rendah | `Decimal` (bukan `float`); bilangan bulat di database; tes cakupan 100% untuk perhitungan; semua rumus di satu tempat |
 | R10 | **Model AI berubah perilaku** tanpa pemberitahuan | Sedang | Sedang | Versi model dipatok; tes kontrak bentuk keluaran; jalur cadangan selalu ada |
@@ -1553,7 +1555,7 @@ Dikumpulkan di satu tempat supaya tidak terlupa. **Tidak satu pun angka di bawah
 | 4 | Ketentuan penggunaan data Gemini | Tahap 9 |
 | 5 | Ukuran & kecepatan model faster-whisper | Tahap 11 |
 | 6 | Apakah `faster-whisper` berjalan lancar di Python 3.14 | Tahap 11 |
-| 7 | Versi paket Python & Flutter yang benar-benar tersedia | Tahap 2 & 12 |
+| 7 | Versi paket Python & Flutter yang benar-benar tersedia | ✅ Paket Python **sudah** dipatok di `requirements.txt` (Tahap 2). Paket Flutter diperiksa di Tahap 12 |
 | 8 | Biaya pendaftaran Google Play Store | Tahap 17 |
 | 9 | Opsi & harga hosting backend | Tahap 17 |
 | 10 | Ketersediaan JDK/Android Studio | Sebelum Tahap 12 |

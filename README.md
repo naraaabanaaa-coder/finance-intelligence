@@ -2,7 +2,7 @@
 
 Aplikasi keuangan pribadi **Android-first** dengan kecerdasan buatan: dashboard keuangan pintar, prediksi arus kas, analisis pengeluaran, dan input transaksi lewat teks atau suara bahasa Indonesia.
 
-> **Status:** Tahap 2 — kerangka backend FastAPI selesai. Belum ada database, autentikasi, atau AI.
+> **Status:** Tahap 3 — skema database dan migrasi awal selesai. Belum ada autentikasi, AI, atau aplikasi Android.
 > Lihat [ROADMAP.md](ROADMAP.md) untuk urutan tahap berikutnya.
 
 ## Empat modul inti
@@ -48,7 +48,10 @@ pip install -r requirements.txt
 # 4. Siapkan konfigurasi
 cp .env.example .env
 
-# 5. Jalankan server
+# 5. Buat tabel database
+alembic upgrade head
+
+# 6. Jalankan server
 uvicorn app.main:app --reload
 ```
 
@@ -60,6 +63,17 @@ curl http://127.0.0.1:8000/api/v1/health
 ```
 
 Dokumentasi API otomatis tersedia di `http://127.0.0.1:8000/docs`.
+
+### Mengubah bentuk database
+
+Bentuk database diubah lewat **migrasi**, bukan dengan mengedit tabel langsung:
+
+```bash
+alembic revision --autogenerate -m "deskripsi perubahan"
+alembic upgrade head
+```
+
+Migrasi wajib bisa dibatalkan. Uji dengan `alembic downgrade -1` lalu `alembic upgrade head`.
 
 ### Menjalankan tes dan pemeriksa kode
 
@@ -74,18 +88,30 @@ Belum ada aplikasi Android. Pekerjaan Flutter dimulai pada Tahap 12.
 
 ## Struktur proyek
 
-Saat ini baru berisi dokumen. Kode aplikasi akan ditambahkan mulai Tahap 2.
-
 ```
 finance-intelligence/
 ├── ARCHITECTURE.md     # arsitektur lengkap
 ├── ROADMAP.md          # peta jalan Tahap 0–17
 ├── README.md
 ├── .env.example        # contoh konfigurasi (tanpa nilai rahasia)
-└── .gitignore
+├── requirements.txt    # dependensi Python (versi sudah dipatok)
+├── pyproject.toml      # konfigurasi ruff, mypy, pytest
+├── alembic.ini         # konfigurasi migrasi database
+├── alembic/versions/   # berkas migrasi
+├── app/                # backend FastAPI
+│   ├── main.py         # titik masuk aplikasi
+│   ├── api/v1/         # rute endpoint
+│   ├── core/           # konfigurasi, database, keamanan, logging
+│   ├── models/         # tabel database
+│   ├── schemas/        # bentuk data JSON
+│   ├── services/       # aturan bisnis & perhitungan uang (masih kosong)
+│   ├── repositories/   # akses database (masih kosong)
+│   └── seed/           # kategori bawaan bahasa Indonesia
+├── tests/              # tes backend
+└── data/               # database SQLite (tidak masuk git)
 ```
 
-Rencana struktur lengkap (folder `app/` untuk backend dan `mobile/` untuk aplikasi Flutter) ada di [ARCHITECTURE.md](ARCHITECTURE.md) bagian 10.3.
+Rencana lengkapnya, termasuk folder `mobile/` untuk aplikasi Flutter, ada di [ARCHITECTURE.md](ARCHITECTURE.md) bagian 10.3.
 
 ## Dokumen
 
