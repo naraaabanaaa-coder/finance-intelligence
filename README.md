@@ -2,7 +2,8 @@
 
 Aplikasi keuangan pribadi **Android-first** dengan kecerdasan buatan: dashboard keuangan pintar, prediksi arus kas, analisis pengeluaran, dan input transaksi lewat teks atau suara bahasa Indonesia.
 
-> **Status:** Tahap 0 — fondasi proyek. Belum ada kode aplikasi.
+> **Status:** Tahap 1 — dokumen arsitektur dan roadmap selesai. Belum ada kode aplikasi.
+> Lihat [ROADMAP.md](ROADMAP.md) untuk urutan tahap berikutnya.
 
 ## Empat modul inti
 
@@ -36,13 +37,33 @@ Belum tersedia. Akan diisi pada tahap fondasi backend.
 
 ## Struktur proyek
 
-Belum ada. Akan diisi seiring tahap berjalan.
+Saat ini baru berisi dokumen. Kode aplikasi akan ditambahkan mulai Tahap 2.
+
+```
+finance-intelligence/
+├── ARCHITECTURE.md     # arsitektur lengkap
+├── ROADMAP.md          # peta jalan Tahap 0–17
+├── README.md
+├── .env.example        # contoh konfigurasi (tanpa nilai rahasia)
+└── .gitignore
+```
+
+Rencana struktur lengkap (folder `app/` untuk backend dan `mobile/` untuk aplikasi Flutter) ada di [ARCHITECTURE.md](ARCHITECTURE.md) bagian 10.3.
 
 ## Dokumen
 
-- `ARCHITECTURE.md` — arsitektur lengkap *(belum dibuat)*
-- `ROADMAP.md` — peta jalan bertahap *(belum dibuat)*
-- `.env.example` — contoh konfigurasi
+| Dokumen | Isi |
+|---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Arsitektur lengkap: diagram alur, tanggung jawab komponen, alur data, skema database, rancangan API, rancangan AI, keamanan, pengujian, deployment, dependensi, risiko, dan biaya |
+| [ROADMAP.md](ROADMAP.md) | Peta jalan Tahap 0–17, masing-masing dengan tujuan, lingkup, file, perintah, hasil yang diharapkan, dan kriteria terima |
+| [.env.example](.env.example) | Contoh konfigurasi (tanpa nilai rahasia) |
+
+### Baca mulai dari mana?
+
+- **Baru mengenal proyek ini** → mulai dari [ROADMAP.md](ROADMAP.md) bagian "Ikhtisar seluruh tahap" untuk melihat gambaran besar, lalu [ARCHITECTURE.md](ARCHITECTURE.md) bagian 1–2.
+- **Ingin tahu aturan AI-nya** → [ARCHITECTURE.md](ARCHITECTURE.md) bagian 1 (prinsip) dan bagian 7 (rancangan AI).
+- **Ingin tahu bentuk database & API** → [ARCHITECTURE.md](ARCHITECTURE.md) bagian 5 dan 6.
+- **Ingin tahu apa yang dikerjakan berikutnya** → [ROADMAP.md](ROADMAP.md) tahap pertama yang masih bertanda ⬜.
 
 ## Konfigurasi
 

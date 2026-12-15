@@ -1,0 +1,835 @@
+# Peta Jalan (Roadmap) — Finance Intelligence AI
+
+Dokumen ini adalah **daftar langkah pembangunan** aplikasi, dari Tahap 0 sampai Tahap 17.
+
+Setiap tahap dirancang supaya:
+- punya tujuan yang jelas,
+- bisa **diuji** (ada cara membuktikan hasilnya benar),
+- bisa **di-commit sendiri** (tidak menggantung setengah jadi),
+- dan **tidak menuntut tahap lain** untuk bisa jalan.
+
+**Cara membaca status:**
+
+| Tanda | Arti |
+|---|---|
+| ✅ | Selesai dan sudah di-commit |
+| 🔄 | Sedang dikerjakan |
+| ⬜ | Belum dikerjakan |
+
+**Aturan pengerjaan yang berlaku untuk semua tahap:**
+
+1. Satu tahap dikerjakan sekali jalan — tidak lompat-lompat.
+2. Rencana disajikan dan **persetujuan diminta sebelum mengubah file**.
+3. Tes dan lint dijalankan **sebelum** commit.
+4. Hasil tes dilaporkan apa adanya. Kalau gagal, ditulis gagal.
+5. Setiap tahap selesai di-commit dengan pesan bermakna.
+6. Fitur di luar lingkup tahap **tidak ditambahkan** tanpa bertanya dulu.
+
+---
+
+## Ikhtisar seluruh tahap
+
+| Tahap | Nama | Status | Commit |
+|---|---|---|---|
+| 0 | Fondasi proyek | ✅ Selesai | `8870c96` |
+| 1 | Dokumen arsitektur & roadmap | 🔄 Sedang dikerjakan | — |
+| 2 | Kerangka backend FastAPI | ⬜ Belum | — |
+| 3 | Database & migrasi awal | ⬜ Belum | — |
+| 4 | Autentikasi pengguna | ⬜ Belum | — |
+| 5 | Akun & kategori | ⬜ Belum | — |
+| 6 | Transaksi manual | ⬜ Belum | — |
+| 7 | Mesin perhitungan deterministik | ⬜ Belum | — |
+| 8 | Endpoint dashboard | ⬜ Belum | — |
+| 9 | Lapisan AI ekstraksi | ⬜ Belum | — |
+| 10 | Klarifikasi, konfirmasi, duplikat | ⬜ Belum | — |
+| 11 | Suara ke teks (STT lokal) | ⬜ Belum | — |
+| 12 | Kerangka aplikasi Flutter | ⬜ Belum | — |
+| 13 | Flutter: input transaksi | ⬜ Belum | — |
+| 14 | Flutter: dashboard & grafik | ⬜ Belum | — |
+| 15 | Analisis pengeluaran | ⬜ Belum | — |
+| 16 | Prediksi arus kas | ⬜ Belum | — |
+| 17 | Pengerasan rilis | ⬜ Belum | — |
+
+### Catatan urutan
+
+Urutan di atas sesuai kesepakatan, dengan dua penyesuaian yang punya alasan teknis:
+
+1. **Tahap 7 (mesin hitung) didahulukan** sebelum Tahap 8 (dashboard) dan Tahap 9 (lapisan AI). Alasannya: dashboard dan validasi hasil AI sama-sama membutuhkan perhitungan yang sudah teruji. Membangunnya sekali di depan lebih murah daripada memperbaiki dua tempat belakangan.
+2. **Tahap 11 (STT) dikerjakan sebelum Tahap 12–14 (Flutter).** Alasannya: supaya backend sudah bisa menerima dan memproses suara pada saat aplikasi Android mulai dibangun. Kalau urutannya dibalik, pekerjaan Flutter akan terhenti menunggu backend.
+
+### Prasyarat yang harus dipenuhi sebelum tahap tertentu
+
+| Prasyarat | Dibutuhkan sejak tahap | Status saat ini |
+|---|---|---|
+| Python (tersedia: 3.14.3) | Tahap 2 | ✅ Ada |
+| Git (tersedia: 2.53) | Tahap 2 | ✅ Ada |
+| **JDK / Android Studio** | **Tahap 12** | ❌ **Belum ada** |
+| Perangkat atau emulator Android | Tahap 12 | Belum diperiksa |
+| Kunci API Gemini (opsional, untuk Tahap 9) | Tahap 9 | Belum ada |
+| PostgreSQL | Tahap 17 | ❌ Belum ada (tidak menghalangi) |
+
+> ⚠️ **JDK belum terpasang.** Build Android **akan gagal** tanpa itu. Harus dipasang sebelum Tahap 12. Tahap 2–11 (backend) tidak terpengaruh dan bisa dikerjakan lebih dulu.
+
+---
+
+## Tahap 0 — Fondasi proyek ✅
+
+**Status:** Selesai — commit `8870c96` "Tahap 0: fondasi proyek Finance Intelligence AI"
+
+**Tujuan:** Menyiapkan kerangka repository supaya pekerjaan berikutnya punya tempat yang rapi dan tidak ada rahasia yang tidak sengaja ter-commit.
+
+**Lingkup:**
+- Membuat repository git dan branch `main`.
+- `.gitignore` untuk Python, Flutter/Dart, Android, `.env`, venv, dan berkas `*.db`.
+- `.env.example` berisi nama variabel tanpa nilai rahasia.
+- `README.md` berisi ringkasan produk, aturan wajib, dan rencana teknologi.
+
+**File terpengaruh:** `.gitignore`, `.env.example`, `README.md`
+
+**Perintah yang dijalankan:**
+```bash
+git init
+git add .gitignore .env.example README.md
+git commit -m "Tahap 0: fondasi proyek Finance Intelligence AI"
+```
+
+**Hasil yang diharapkan:** Repository bersih, tiga berkas fondasi ada, tidak ada kode aplikasi.
+
+**Kriteria terima:**
+- [x] `.gitignore` menutup `.env`, venv, `*.db`, berkas build Flutter/Android
+- [x] `.env.example` tidak memuat satu pun nilai rahasia asli
+- [x] `README.md` menjelaskan produk dan aturan wajib
+- [x] `git status` bersih di branch `main`
+- [x] Commit `8870c96` ada
+
+---
+
+## Tahap 1 — Dokumen arsitektur & roadmap 🔄
+
+**Status:** Sedang dikerjakan.
+
+**Tujuan:** Menuliskan seluruh rancangan sebelum menulis kode, supaya keputusan teknis bisa ditinjau dan disetujui lebih dulu — bukan ditemukan di tengah pembangunan.
+
+**Lingkup:**
+- `ARCHITECTURE.md` — arsitektur lengkap (13 bagian + 2 lampiran).
+- `ROADMAP.md` — dokumen ini.
+- `README.md` diperbarui agar menautkan kedua dokumen.
+
+**File terpengaruh:** `ARCHITECTURE.md` (baru), `ROADMAP.md` (baru), `README.md` (diubah)
+
+**Perintah yang dijalankan:**
+```bash
+git add ARCHITECTURE.md ROADMAP.md README.md
+git commit -m "Tahap 1: dokumen arsitektur dan roadmap"
+```
+
+**Hasil yang diharapkan:** Dua dokumen lengkap di repo, README menautkannya, tidak ada kode aplikasi.
+
+**Kriteria terima:**
+- [ ] `ARCHITECTURE.md` memuat seluruh 13 bagian yang disetujui
+- [ ] `ROADMAP.md` memuat Tahap 0–17, masing-masing dengan tujuan, lingkup, file, perintah, hasil, dan kriteria terima
+- [ ] `README.md` menautkan kedua dokumen
+- [ ] Tidak ada kode aplikasi yang ditambahkan
+- [ ] Tidak ada angka kuota/harga yang disajikan sebagai fakta tanpa penanda "perlu diverifikasi"
+- [ ] Commit dibuat dengan pesan `Tahap 1: dokumen arsitektur dan roadmap`
+
+**Batasan tahap ini:** Dokumen hanya rancangan. Sebagian isi (versi paket, nama model AI, harga) sengaja dibiarkan terbuka dan wajib diverifikasi pada tahap terkait.
+
+---
+
+## Tahap 2 — Kerangka backend FastAPI ⬜
+
+**Tujuan:** Membuat backend yang bisa dijalankan dan menjawab pemeriksaan kesehatan, sebagai tempat menempelkan seluruh fitur berikutnya.
+
+**Lingkup:**
+- Struktur folder `app/` sesuai rancangan (bagian 10.3 arsitektur).
+- `app/main.py` — membuat aplikasi FastAPI.
+- `app/core/config.py` — membaca `.env` lewat `pydantic-settings`.
+- Endpoint `GET /health` dan `GET /api/v1/health`.
+- Logging dasar dan penanganan error seragam sesuai bentuk di bagian 6.2 arsitektur.
+- `requirements.txt`, `pyproject.toml` (konfigurasi ruff, mypy, pytest).
+- `tests/test_health.py`.
+
+**Tidak termasuk:** database, autentikasi, AI. Ini murni kerangka.
+
+**File terpengaruh:** `app/main.py`, `app/core/config.py`, `app/core/logging.py`, `app/api/v1/__init__.py`, `requirements.txt`, `pyproject.toml`, `tests/test_health.py`, `README.md` (bagian cara menjalankan)
+
+**Perintah yang dijalankan:**
+```bash
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pytest
+ruff check .
+uvicorn app.main:app --reload
+curl http://127.0.0.1:8000/health
+```
+
+**Hasil yang diharapkan:** Server berjalan, `/health` menjawab `{"status":"ok"}`, `/docs` bisa dibuka, tes dan lint lulus.
+
+**Kriteria terima:**
+- [ ] `pytest` lulus tanpa kegagalan
+- [ ] `ruff check .` tidak menemukan masalah
+- [ ] `GET /health` menjawab status ok
+- [ ] `/docs` menampilkan dokumentasi API
+- [ ] Konfigurasi terbaca dari `.env`; tidak ada rahasia di dalam kode
+- [ ] Error yang tidak tertangani menghasilkan bentuk JSON seragam, bukan jejak kode mentah
+- [ ] Versi paket yang dipasang dicatat di `requirements.txt` (bukan tebakan)
+
+**Catatan risiko:** Kalau ada paket yang belum mendukung Python 3.14, dicatat di laporan tahap ini dan diselesaikan dengan venv Python 3.12/3.13.
+
+**Pesan commit:** `Tahap 2: kerangka backend FastAPI`
+
+---
+
+## Tahap 3 — Database & migrasi awal ⬜
+
+**Tujuan:** Mewujudkan skema database yang sudah dirancang, dengan cara perubahan skema yang terkendali (migrasi).
+
+**Lingkup:**
+- Sambungan database di `app/core/database.py`.
+- Model SQLAlchemy untuk 8 tabel: `users`, `accounts`, `categories`, `transactions`, `clarifications`, `recurring_rules`, `forecasts`, `audit_log`.
+- Alembic disiapkan (`alembic.ini`, `alembic/env.py`).
+- Satu migrasi awal yang membuat seluruh tabel + indeks + kunci asing.
+- `tests/test_models.py` — menguji batasan skema.
+- Skrip kecil untuk mengisi kategori bawaan (data awal, bukan fitur).
+
+**File terpengaruh:** `app/models/*.py`, `app/core/database.py`, `alembic.ini`, `alembic/env.py`, `alembic/versions/0001_initial.py`, `tests/test_models.py`, `app/seed/categories.py`
+
+**Perintah yang dijalankan:**
+```bash
+alembic revision --autogenerate -m "skema awal"
+alembic upgrade head
+alembic downgrade -1 && alembic upgrade head   # uji migrasi bolak-balik
+pytest
+```
+
+**Hasil yang diharapkan:** Berkas `data/finance.db` terbentuk dengan 8 tabel, migrasi bisa naik dan turun tanpa error.
+
+**Kriteria terima:**
+- [ ] `alembic upgrade head` membuat seluruh tabel sesuai rancangan
+- [ ] `alembic downgrade -1` lalu `upgrade head` berjalan tanpa error (migrasi bisa dibatalkan)
+- [ ] `amount_minor` bertipe bilangan bulat, **bukan** pecahan
+- [ ] Seluruh kunci asing dan indeks dari bagian 5.3 arsitektur ada
+- [ ] Tidak ada kolom saldo tersimpan di `accounts` (saldo dihitung)
+- [ ] `data/*.db` tidak masuk git
+- [ ] Kategori bawaan bahasa Indonesia bisa dimuat
+- [ ] Tes lulus
+
+**Pesan commit:** `Tahap 3: skema database dan migrasi awal`
+
+---
+
+## Tahap 4 — Autentikasi pengguna ⬜
+
+**Tujuan:** Pengguna bisa mendaftar, masuk, dan tetap masuk dengan aman. Setiap data terikat pada satu pengguna.
+
+**Lingkup:**
+- Hash kata sandi Argon2id.
+- Penerbitan dan pemeriksaan JWT (access + refresh).
+- Endpoint: `register`, `login`, `refresh`, `logout`, `me`, `change-password`.
+- Ketergantungan (dependency) FastAPI untuk mengambil pengguna yang sedang masuk.
+- Aturan kekuatan kata sandi dan pesan dalam bahasa Indonesia.
+- Tabel/penyimpanan refresh token agar bisa dicabut.
+- `tests/test_auth.py`.
+
+**File terpengaruh:** `app/core/security.py`, `app/api/v1/auth.py`, `app/schemas/auth.py`, `app/services/auth_service.py`, `app/repositories/user_repository.py`, `app/models/user.py`, migrasi baru, `tests/test_auth.py`
+
+**Perintah yang dijalankan:**
+```bash
+alembic upgrade head
+pytest tests/test_auth.py -v
+ruff check .
+```
+
+**Hasil yang diharapkan:** Daftar dan masuk berhasil, token bisa disegarkan, token lama bisa dicabut.
+
+**Kriteria terima:**
+- [ ] Kata sandi disimpan sebagai hash Argon2id; tidak ada kata sandi asli di database maupun log
+- [ ] Dua pengguna dengan kata sandi sama menghasilkan hash berbeda (ada *salt*)
+- [ ] Access token kedaluwarsa ditolak dengan kode `UNAUTHORIZED`
+- [ ] Token dengan tanda tangan salah ditolak
+- [ ] Refresh token bisa dicabut dan setelah dicabut tidak berlaku lagi
+- [ ] Pesan gagal masuk tidak membedakan "email tidak ada" dan "sandi salah"
+- [ ] Endpoint data tanpa token ditolak
+- [ ] Tes lulus
+
+**Pesan commit:** `Tahap 4: autentikasi JWT dan Argon2`
+
+---
+
+## Tahap 5 — Akun & kategori ⬜
+
+**Tujuan:** Pengguna punya wadah uang (dompet, rekening) dan kategori pemasukan/pengeluaran — dua hal yang wajib ada sebelum transaksi bisa dicatat.
+
+**Lingkup:**
+- CRUD akun (`accounts`) + arsip.
+- CRUD kategori + arsip.
+- Kategori bawaan bahasa Indonesia dimuat otomatis saat pengguna baru mendaftar.
+- Aturan: akun dan kategori selalu milik satu pengguna (pemeriksaan kepemilikan).
+- `tests/test_accounts.py`, `tests/test_categories.py`.
+
+**File terpengaruh:** `app/api/v1/accounts.py`, `app/api/v1/categories.py`, `app/services/*`, `app/repositories/*`, `app/schemas/*`, `app/seed/categories.py`, `tests/*`
+
+**Perintah yang dijalankan:**
+```bash
+alembic upgrade head
+pytest tests/test_accounts.py tests/test_categories.py -v
+ruff check .
+```
+
+**Hasil yang diharapkan:** Pengguna baru otomatis punya kategori bawaan dan bisa membuat akun pertamanya.
+
+**Kriteria terima:**
+- [ ] Pengguna baru mendapat kategori bawaan bahasa Indonesia
+- [ ] Nama akun ganda dalam satu pengguna ditolak dengan pesan jelas
+- [ ] Akun yang diarsipkan tidak muncul di daftar aktif, tetapi transaksinya tetap ada
+- [ ] Pengguna A tidak bisa membaca, mengubah, atau mengarsipkan akun/kategori pengguna B
+- [ ] Kategori bawaan tidak bisa dihapus (hanya bisa diarsipkan)
+- [ ] Tes lulus
+
+**Pesan commit:** `Tahap 5: akun dan kategori`
+
+---
+
+## Tahap 6 — Transaksi manual ⬜
+
+**Tujuan:** Bisa mencatat transaksi lewat formulir manual, dengan validasi dan status yang benar. Ini jalur paling dasar — jalur yang tetap bekerja walau AI mati.
+
+**Lingkup:**
+- Endpoint: buat, daftar (dengan filter & paginasi), detail, ubah, hapus, konfirmasi.
+- Penerapan alur status: `draft` → `confirmed` → `saved`.
+- Validasi: jumlah > 0, di bawah batas wajar, jenis valid, tanggal tidak di masa depan, akun & kategori milik pengguna.
+- Pencatatan `raw_input`, `input_method`, `occurred_at` + `occurred_at_utc` + `timezone`.
+- `Idempotency-Key` supaya klik ganda tidak membuat dua transaksi.
+- Pencatatan ke `audit_log` saat transaksi diubah atau dihapus.
+- `tests/test_transactions.py`.
+
+**File terpengaruh:** `app/api/v1/transactions.py`, `app/services/transaction_service.py`, `app/repositories/transaction_repository.py`, `app/schemas/transaction.py`, `tests/test_transactions.py`
+
+**Perintah yang dijalankan:**
+```bash
+alembic upgrade head
+pytest tests/test_transactions.py -v
+ruff check .
+```
+
+**Hasil yang diharapkan:** Transaksi bisa disimpan, diubah, dihapus; statusnya benar di setiap langkah.
+
+**Kriteria terima:**
+- [ ] `POST /transactions` tanpa `confirm: true` menyimpan sebagai `draft`, **bukan** `saved`
+- [ ] Jumlah `0` atau negatif ditolak dengan pesan bahasa Indonesia
+- [ ] Jumlah di atas batas wajar ditolak
+- [ ] Tanggal di masa depan ditolak
+- [ ] Transaksi dengan kategori milik pengguna lain ditolak
+- [ ] Dua permintaan dengan `Idempotency-Key` sama hanya membuat satu transaksi
+- [ ] Filter (tanggal, jenis, kategori, akun, status) dan paginasi bekerja benar
+- [ ] Setiap perubahan tercatat di `audit_log`
+- [ ] Tes lulus
+
+**Pesan commit:** `Tahap 6: transaksi manual dengan alur status`
+
+---
+
+## Tahap 7 — Mesin perhitungan deterministik ⬜
+
+**Tujuan:** Membuat satu tempat terpercaya untuk semua perhitungan uang. Semua fitur lain (dashboard, analisis, prediksi, validasi AI) mengambil angka dari sini.
+
+**Mengapa didahulukan:** Dashboard dan validasi hasil AI sama-sama membutuhkan perhitungan yang sudah teruji. Membangunnya sekali di depan lebih murah daripada memperbaiki di dua tempat belakangan.
+
+**Lingkup:**
+- Parser jumlah uang dari teks: `"5rb"` → 5000, `"5 juta"` → 5000000, `"50.000"` → 50000, `"Rp 25.000"` → 25000, angka terbilang (`"seribu"`).
+- Perhitungan saldo (saldo awal + pemasukan − pengeluaran) memakai `Decimal`.
+- Agregasi: total per periode, total per kategori, perbandingan antar periode.
+- Konversi `Decimal` ↔ `amount_minor` (bilangan bulat) tanpa kehilangan nilai.
+- Penanganan pembagian nol dan periode kosong.
+- **Tes paling lengkap di seluruh proyek** — cakupan 100% untuk modul ini.
+
+**File terpengaruh:** `app/services/money_parser.py`, `app/services/calculator.py`, `app/services/periods.py`, `tests/test_money_parser.py`, `tests/test_calculator.py`
+
+**Perintah yang dijalankan:**
+```bash
+pytest tests/test_money_parser.py tests/test_calculator.py -v
+pytest --cov=app.services --cov-report=term-missing
+ruff check .
+mypy app
+```
+
+**Hasil yang diharapkan:** Seluruh perhitungan uang terbukti benar oleh tes, termasuk kasus sulit.
+
+**Kriteria terima:**
+- [ ] Semua masukan di tabel parser (bagian 9.2 arsitektur) punya tes, benar dan salah
+- [ ] `"5rb"`, `"50rb"`, `"5jt"`, `"1,5 juta"`, `"50.000"`, `"Rp 25.000"` diuraikan dengan benar
+- [ ] Masukan tidak sah (`"abc"`, `""`, `"0"`, `"-5000"`) ditolak dengan pesan jelas, bukan menghasilkan angka
+- [ ] Penjumlahan 10.000 transaksi tidak menghasilkan galat pembulatan
+- [ ] Tidak ada satu pun penggunaan `float` untuk uang (diperiksa lewat pencarian kode)
+- [ ] Pembagian nol dan periode tanpa data tidak menghasilkan error
+- [ ] Cakupan tes modul perhitungan **100%**
+- [ ] `mypy app` lulus
+
+**Pesan commit:** `Tahap 7: mesin perhitungan uang deterministik`
+
+---
+
+## Tahap 8 — Endpoint dashboard ⬜
+
+**Tujuan:** Aplikasi bisa menampilkan ringkasan keuangan: pemasukan, pengeluaran, arus kas bersih, saldo, dan rincian kategori.
+
+**Lingkup:**
+- `GET /dashboard/summary`, `/dashboard/by-category`, `/dashboard/trend`.
+- Seluruh angka diambil dari mesin perhitungan Tahap 7 — tidak ada rumus baru di lapisan API.
+- Penanda "data belum cukup" untuk perbandingan periode yang belum punya pembanding.
+- Struktur jawaban sudah menyediakan tempat untuk ringkasan naratif AI (diisi di Tahap 9).
+- `tests/test_dashboard.py`.
+
+**File terpengaruh:** `app/api/v1/dashboard.py`, `app/services/dashboard_service.py`, `app/schemas/dashboard.py`, `tests/test_dashboard.py`
+
+**Perintah yang dijalankan:**
+```bash
+pytest tests/test_dashboard.py -v
+ruff check .
+```
+
+**Hasil yang diharapkan:** Endpoint dashboard mengembalikan angka yang benar dan jujur soal keterbatasan data.
+
+**Kriteria terima:**
+- [ ] Angka dashboard sama persis dengan hasil mesin perhitungan Tahap 7 (diuji dengan data contoh)
+- [ ] Hanya transaksi berstatus `saved` yang dihitung
+- [ ] Periode tanpa data mengembalikan nol dengan penjelasan, bukan error
+- [ ] Perbandingan periode mengembalikan `available: false` bila tidak ada data pembanding
+- [ ] `GET /dashboard/trend` mengembalikan deret waktu yang bisa langsung digambar
+- [ ] Tidak ada panggilan AI di tahap ini
+- [ ] Tes lulus
+
+**Pesan commit:** `Tahap 8: endpoint dashboard`
+
+---
+
+## Tahap 9 — Lapisan AI ekstraksi ⬜
+
+**Tujuan:** Pengguna bisa mengetik kalimat bebas dan mendapat kandidat transaksi terstruktur — dengan AI yang tidak pernah menghitung dan tidak pernah menyimpan.
+
+**Prasyarat yang harus diperiksa lebih dulu (jangan dikarang):**
+- Nama model Gemini yang tersedia dan cocok untuk ekstraksi.
+- Kuota gratis (kalau ada) dan syaratnya.
+- Batas kecepatan.
+- Harga kalau kuota habis.
+- Ketentuan penggunaan data: apakah teks dikirim dipakai untuk pelatihan.
+
+**Kalau kuota/biaya ternyata tidak sesuai harapan, berhenti dan laporkan ke pengguna sebelum melanjutkan.** Pilihan yang tersedia: model lebih kecil, AI hanya untuk ringkasan, atau tanpa AI sama sekali.
+
+**Lingkup:**
+- `app/ai/client.py` — pemanggilan Gemini dengan batas waktu dan penanganan kegagalan.
+- `app/ai/prompts.py` — prompt ekstraksi sesuai rancangan bagian 7.3 arsitektur.
+- `app/ai/schemas.py` — bentuk kandidat JSON.
+- `app/services/extraction_service.py` — validasi deterministik kandidat (bagian 7.4 arsitektur).
+- `POST /transactions/parse`.
+- Jalur cadangan saat AI gagal: jawab `ai_unavailable` dan tawarkan input manual.
+- Batas permintaan harian (`LLM_MAX_REQUESTS_PER_DAY`).
+- `tests/test_extraction.py` — memakai contoh keluaran AI yang disimpan, **bukan** panggilan AI sungguhan.
+
+**File terpengaruh:** `app/ai/client.py`, `app/ai/prompts.py`, `app/ai/schemas.py`, `app/services/extraction_service.py`, `app/api/v1/transactions.py`, `app/core/config.py`, `tests/test_extraction.py`, `tests/fixtures/ai_samples/*.json`
+
+**Perintah yang dijalankan:**
+```bash
+pytest tests/test_extraction.py -v
+ruff check .
+# Pemeriksaan manual sekali dengan kunci asli (hasilnya dicatat di laporan tahap):
+python -m app.ai.check --text "beli bakso 5000"
+```
+
+**Hasil yang diharapkan:** Kalimat bahasa Indonesia berubah menjadi kandidat yang sudah divalidasi, siap dikonfirmasi pengguna.
+
+**Kriteria terima:**
+- [ ] `"beli bakso 5000"` menghasilkan kandidat pengeluaran Rp 5.000 dengan kategori makanan
+- [ ] `"gaji masuk 5 juta"` menghasilkan kandidat pemasukan Rp 5.000.000
+- [ ] Jumlah **selalu** di-parse kode; tidak ada angka yang diambil mentah dari AI
+- [ ] Kategori yang tidak ada di daftar pengguna tidak pernah lolos ke kandidat akhir
+- [ ] Keluaran AI yang rusak/tidak sesuai skema ditolak, aplikasi tidak error
+- [ ] Saat AI mati atau kuota habis, endpoint menjawab `ai_unavailable` dan **tidak** menyimpan apa pun
+- [ ] Tidak ada jalur di mana keluaran AI langsung masuk database
+- [ ] Batas permintaan harian benar-benar bekerja
+- [ ] Tes lulus tanpa memanggil AI sungguhan (tanpa biaya, tanpa internet)
+- [ ] Hasil pemeriksaan manual dengan kunci asli dicatat apa adanya di laporan tahap
+
+**Pesan commit:** `Tahap 9: lapisan AI ekstraksi dengan validasi deterministik`
+
+---
+
+## Tahap 10 — Klarifikasi, konfirmasi, duplikat ⬜
+
+**Tujuan:** Menutup celah terakhir sebelum transaksi tersimpan: aplikasi bertanya kalau ambigu, memberi peringatan kalau mirip duplikat, dan hanya menyimpan setelah pengguna setuju.
+
+**Lingkup:**
+- Alur `draft` → `needs_clarification` → `confirmed` → `saved` secara penuh.
+- Tabel `clarifications` dipakai: pertanyaan dibuat, jawaban disimpan.
+- Aturan kapan bertanya (bagian 7.5 arsitektur) — maksimal satu pertanyaan per bidang.
+- Deteksi duplikat: jumlah sama + jenis sama + tanggal sama dalam rentang 24 jam.
+- Teks dengan lebih dari satu transaksi (`"beli bakso 5000 dan bensin 50rb"`) → tawarkan memisah.
+- Pembersihan otomatis draf telantar yang tidak pernah dikonfirmasi.
+- `tests/test_clarification.py`, `tests/test_duplicate.py`.
+
+**File terpengaruh:** `app/services/clarification_service.py`, `app/services/duplicate_service.py`, `app/api/v1/transactions.py`, `app/schemas/clarification.py`, `tests/*`
+
+**Perintah yang dijalankan:**
+```bash
+alembic upgrade head
+pytest tests/test_clarification.py tests/test_duplicate.py -v
+ruff check .
+```
+
+**Hasil yang diharapkan:** Tidak ada transaksi yang bisa tersimpan tanpa jawaban pengguna.
+
+**Kriteria terima:**
+- [ ] Setiap aturan "kapan bertanya" di bagian 7.5 arsitektur punya tes
+- [ ] Jumlah transaksi tidak boleh lebih dari satu pertanyaan per bidang
+- [ ] Transaksi berstatus `needs_clarification` **tidak pernah** muncul di dashboard
+- [ ] Jawaban pengguna tersimpan di `clarifications` beserta waktunya
+- [ ] Dua transaksi serupa dalam 24 jam memicu peringatan duplikat (bukan penolakan otomatis)
+- [ ] Pengguna tetap bisa menyimpan meski ada peringatan duplikat (keputusan ada di pengguna)
+- [ ] Teks dengan dua transaksi menawarkan pemisahan
+- [ ] Draf telantar dibersihkan setelah jangka waktu tertentu
+- [ ] Tes lulus
+
+**Pesan commit:** `Tahap 10: klarifikasi, konfirmasi, dan deteksi duplikat`
+
+---
+
+## Tahap 11 — Suara ke teks (STT lokal) ⬜
+
+**Tujuan:** Pengguna bisa mencatat transaksi dengan berbicara bahasa Indonesia, diproses di komputer sendiri tanpa biaya dan tanpa internet.
+
+**Lingkup:**
+- `app/stt/` — pembungkus faster-whisper.
+- `POST /transactions/transcribe` — menerima berkas audio, mengembalikan teks.
+- Batas ukuran dan format berkas audio.
+- Mode `local` (default) dan `gemini` (opsional) sesuai `STT_PROVIDER`.
+- Hasil transkripsi **selalu dikembalikan ke pengguna untuk dikoreksi** sebelum diproses jadi kandidat.
+- Pemuatan model sekali saja (tidak diulang setiap permintaan).
+- `tests/test_stt.py` — memakai berkas audio contoh kecil.
+
+**File terpengaruh:** `app/stt/whisper_local.py`, `app/stt/gemini_stt.py`, `app/stt/base.py`, `app/api/v1/transactions.py`, `app/core/config.py`, `tests/test_stt.py`, `tests/fixtures/audio/*.wav`
+
+**Perintah yang dijalankan:**
+```bash
+pip install faster-whisper
+pytest tests/test_stt.py -v
+ruff check .
+```
+
+**Hasil yang diharapkan:** Berkas audio bahasa Indonesia berubah menjadi teks yang bisa dikoreksi pengguna.
+
+**Kriteria terima:**
+- [ ] Berkas audio contoh menghasilkan teks yang bisa dibaca
+- [ ] Berkas terlalu besar atau formatnya salah ditolak dengan pesan bahasa Indonesia
+- [ ] Berkas rusak tidak membuat server berhenti (error tertangani)
+- [ ] Model dimuat sekali, bukan setiap permintaan
+- [ ] Mode `local` berjalan **tanpa internet**
+- [ ] Transkripsi tidak langsung disimpan sebagai transaksi — harus lewat koreksi & konfirmasi
+- [ ] Kalau paket atau model gagal dipasang, dicatat apa adanya di laporan (termasuk ukuran model yang sebenarnya)
+- [ ] Tes lulus
+
+**Pesan commit:** `Tahap 11: transkripsi suara lokal dengan faster-whisper`
+
+**Batasan:** Mutu transkripsi bergantung pada model dan mutu rekaman. Angka yang salah dengar tetap terlindungi karena teks selalu dikoreksi dulu dan jumlah divalidasi kode.
+
+---
+
+## Tahap 12 — Kerangka aplikasi Flutter ⬜
+
+> ⚠️ **Prasyarat wajib: JDK / Android Studio harus sudah terpasang.** Tanpa itu, build Android akan gagal. Ini harus diselesaikan **sebelum** tahap ini dimulai, dan hasil pemasangannya dilaporkan.
+
+**Tujuan:** Aplikasi Android bisa dijalankan, punya navigasi dan tema, serta bisa masuk ke akun lewat backend.
+
+**Lingkup:**
+- Proyek Flutter di folder `mobile/`.
+- Struktur folder sesuai rancangan (bagian 10.3 arsitektur): `core/`, `data/`, `features/`, `widgets/`.
+- Tema dan warna aplikasi, huruf yang nyaman dibaca, dukungan bahasa Indonesia.
+- Navigasi antar layar (pilihan pustaka ditentukan di tahap ini dan dicatat alasannya).
+- Pilihan pengelolaan keadaan aplikasi ditentukan di tahap ini dan dicatat alasannya.
+- Klien API ke backend, termasuk penanganan token kedaluwarsa (segarkan otomatis).
+- Penyimpanan token di `flutter_secure_storage`.
+- Layar: masuk, daftar, dan kerangka beranda.
+- `test/` — tes dasar.
+
+**File terpengaruh:** `mobile/pubspec.yaml`, `mobile/lib/main.dart`, `mobile/lib/core/*`, `mobile/lib/data/*`, `mobile/lib/features/auth/*`, `mobile/test/*`, `README.md`
+
+**Perintah yang dijalankan:**
+```bash
+cd mobile
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+```
+
+**Hasil yang diharapkan:** Aplikasi berjalan di emulator/perangkat, bisa mendaftar dan masuk, token tersimpan aman.
+
+**Kriteria terima:**
+- [ ] `flutter analyze` tidak menemukan masalah
+- [ ] `flutter test` lulus
+- [ ] Aplikasi bisa mendaftar dan masuk ke backend yang berjalan lokal
+- [ ] Token tersimpan di `flutter_secure_storage`, **bukan** di penyimpanan biasa
+- [ ] Tidak ada kunci API atau rahasia di dalam kode Flutter
+- [ ] Token kedaluwarsa memicu penyegaran otomatis, bukan layar error
+- [ ] Saat backend mati, aplikasi menampilkan pesan yang bisa dimengerti (bukan layar putih)
+- [ ] Pilihan pustaka navigasi & pengelolaan keadaan dicatat beserta alasannya
+
+**Pesan commit:** `Tahap 12: kerangka aplikasi Flutter dan autentikasi`
+
+---
+
+## Tahap 13 — Flutter: input transaksi (teks & suara) ⬜
+
+**Tujuan:** Modul inti ke-4 selesai: pengguna mencatat transaksi dengan mengetik atau berbicara, lalu mengonfirmasi.
+
+**Lingkup:**
+- Layar input teks.
+- Tombol rekam suara, permintaan izin mikrofon, pengiriman audio ke backend.
+- Layar koreksi hasil transkripsi (wajib sebelum diproses).
+- Layar kandidat: menampilkan hasil ekstraksi dengan jumlah terformat rupiah.
+- Layar klarifikasi: pertanyaan satu per satu dengan pilihan jawaban.
+- Layar konfirmasi dengan peringatan duplikat.
+- Jalur cadangan input manual saat AI tidak tersedia.
+- Penyegaran dashboard setelah transaksi tersimpan.
+
+**File terpengaruh:** `mobile/lib/features/input/*`, `mobile/lib/data/*`, `mobile/test/*`
+
+**Perintah yang dijalankan:**
+```bash
+cd mobile
+flutter analyze
+flutter test
+flutter run
+```
+
+**Hasil yang diharapkan:** Alur lengkap dari ucapan/ketikan sampai transaksi tersimpan, seluruhnya lewat konfirmasi pengguna.
+
+**Kriteria terima:**
+- [ ] `"beli bakso 5000"` diketik → kandidat muncul → dikonfirmasi → tersimpan
+- [ ] Transaksi **tidak bisa** tersimpan tanpa menekan tombol konfirmasi
+- [ ] Jumlah selalu tampil terformat rupiah (`Rp 5.000`), bukan `5000` mentah
+- [ ] Saat AI tidak tersedia, muncul tawaran input manual — aplikasi tidak macet
+- [ ] Saat klarifikasi diminta, pengguna bisa menjawab tanpa kehilangan data yang sudah diisi
+- [ ] Peringatan duplikat muncul, tetapi pengguna tetap bisa melanjutkan
+- [ ] Izin mikrofon ditolak → aplikasi tetap bisa dipakai dengan input teks
+- [ ] Setelah tersimpan, dashboard ikut diperbarui
+- [ ] `flutter analyze` bersih, `flutter test` lulus
+
+**Pesan commit:** `Tahap 13: input transaksi pintar teks dan suara`
+
+---
+
+## Tahap 14 — Flutter: dashboard & grafik ⬜
+
+**Tujuan:** Modul inti ke-1 selesai: pengguna melihat kondisi keuangannya dalam satu layar.
+
+**Lingkup:**
+- Layar dashboard: saldo, pemasukan, pengeluaran, arus kas bersih.
+- Grafik tren (harian/mingguan/bulanan).
+- Rincian per kategori.
+- Pemilih periode dan perbandingan dengan periode sebelumnya.
+- Tempat ringkasan naratif AI, dengan penanda jelas bahwa itu buatan AI.
+- Penanda "data belum cukup" yang jujur.
+- Daftar transaksi dengan filter dan pencarian.
+
+**File terpengaruh:** `mobile/lib/features/dashboard/*`, `mobile/lib/features/transactions/*`, `mobile/lib/widgets/*`, `mobile/test/*`
+
+**Perintah yang dijalankan:**
+```bash
+cd mobile
+flutter analyze
+flutter test
+flutter run
+```
+
+**Hasil yang diharapkan:** Dashboard menampilkan angka yang sama dengan backend, dan jujur saat data kurang.
+
+**Kriteria terima:**
+- [ ] Angka di dashboard sama dengan jawaban backend (tidak ada perhitungan ulang di Flutter)
+- [ ] Periode tanpa data pembanding menampilkan "data belum cukup", **bukan** angka nol yang menyesatkan
+- [ ] Ringkasan AI diberi penanda bahwa itu dibuat AI dan berasal dari angka yang dihitung aplikasi
+- [ ] Grafik bisa digambar dari data `trend`
+- [ ] Daftar transaksi bisa difilter dan dicari
+- [ ] Dashboard tetap tampil saat ringkasan AI gagal dibuat
+- [ ] Tampilan nyaman di ukuran layar ponsel kecil
+- [ ] `flutter analyze` bersih, `flutter test` lulus
+
+**Pesan commit:** `Tahap 14: dashboard dan grafik`
+
+---
+
+## Tahap 15 — Analisis pengeluaran ⬜
+
+**Tujuan:** Modul inti ke-3 selesai: pengguna tahu ke mana uangnya pergi dan di mana bisa berhemat.
+
+**Lingkup:**
+- Tren per kategori (naik/turun dibanding periode sebelumnya).
+- Kategori terbesar.
+- Deteksi transaksi tidak wajar (menyimpang dari kebiasaan pengguna sendiri).
+- Peluang penghematan, disajikan hati-hati dan tanpa menghakimi.
+- Wawasan naratif dari AI, dengan penanda `basis: deterministic` atau `basis: ai`.
+- Penanda "data belum cukup" untuk periode yang belum punya pembanding.
+- Layar Flutter untuk analisis.
+
+**File terpengaruh:** `app/api/v1/analysis.py`, `app/services/analysis_service.py`, `app/schemas/analysis.py`, `app/ai/prompts.py`, `mobile/lib/features/analysis/*`, `tests/test_analysis.py`, `mobile/test/*`
+
+**Perintah yang dijalankan:**
+```bash
+pytest tests/test_analysis.py -v
+ruff check .
+cd mobile && flutter analyze && flutter test
+```
+
+**Hasil yang diharapkan:** Pengguna melihat tren dan wawasan yang bisa dipertanggungjawabkan angkanya.
+
+**Kriteria terima:**
+- [ ] Seluruh angka berasal dari mesin perhitungan; AI hanya menarasikan
+- [ ] Setiap wawasan punya penanda asal: perhitungan kode atau narasi AI
+- [ ] Perbandingan antar periode jujur saat data tidak sebanding (misalnya bulan penuh vs bulan berjalan)
+- [ ] Data kurang → "data belum cukup", bukan tren karangan
+- [ ] Deteksi kejanggalan dijelaskan alasannya ("biasanya Rp 50.000, kali ini Rp 800.000")
+- [ ] Nada bahasa tidak menghakimi
+- [ ] Tes backend dan Flutter lulus
+
+**Pesan commit:** `Tahap 15: analisis pengeluaran`
+
+---
+
+## Tahap 16 — Prediksi arus kas ⬜
+
+**Tujuan:** Modul inti ke-2 selesai: pengguna mendapat perkiraan arus kas dengan asumsi dan rentang yang jujur.
+
+**Lingkup:**
+- Deteksi pola transaksi berulang (gaji, sewa, langganan) — diusulkan kode, **dikonfirmasi pengguna** sebelum dipakai.
+- Prediksi deterministik: proyeksi transaksi berulang + rata-rata pengeluaran nyata.
+- Tiga skenario: pesimis, wajar, optimis.
+- Asumsi wajib ditampilkan dalam bahasa manusia.
+- Peringatan defisit.
+- Penyimpanan prediksi ke tabel `forecasts` untuk diukur akurasinya nanti.
+- Ambang minimal 2–3 bulan data; di bawah itu jawab `insufficient_data`.
+- Endpoint `/forecast/*` dan layar Flutter.
+
+**File terpengaruh:** `app/api/v1/forecast.py`, `app/services/forecast_service.py`, `app/services/recurring_detector.py`, `app/schemas/forecast.py`, `mobile/lib/features/forecast/*`, `tests/test_forecast.py`, `tests/test_recurring.py`, `mobile/test/*`
+
+**Perintah yang dijalankan:**
+```bash
+pytest tests/test_forecast.py tests/test_recurring.py -v
+ruff check .
+cd mobile && flutter analyze && flutter test
+```
+
+**Hasil yang diharapkan:** Prediksi muncul hanya saat data cukup, selalu dengan asumsi dan tiga skenario.
+
+**Kriteria terima:**
+- [ ] Data di bawah ambang → jawab `insufficient_data` dengan penjelasan dan **tanpa satu pun angka prediksi**
+- [ ] Pola berulang tidak dipakai untuk prediksi sebelum dikonfirmasi pengguna
+- [ ] Setiap jawaban prediksi memuat daftar `assumptions`
+- [ ] Tiga skenario selalu ada dan urutannya benar (pesimis < wajar < optimis)
+- [ ] Prediksi disimpan ke `forecasts` beserta metode dan jumlah bulan data yang dipakai
+- [ ] Prediksi bisa diuji akurasinya belakangan (`/forecast/history`)
+- [ ] Peringatan defisit muncul saat skenario pesimis bernilai negatif
+- [ ] AI hanya menarasikan, tidak menghitung
+- [ ] Tes backend dan Flutter lulus
+
+**Pesan commit:** `Tahap 16: prediksi arus kas dengan asumsi dan skenario`
+
+---
+
+## Tahap 17 — Pengerasan rilis ⬜
+
+**Tujuan:** Menyiapkan aplikasi agar layak dipakai sehari-hari dan bisa dirilis.
+
+**Lingkup:**
+- Pindah ke PostgreSQL; uji seluruh migrasi di PostgreSQL.
+- Ekspor CSV dan cadangan JSON.
+- Penghapusan akun beserta seluruh datanya (`DELETE /account`).
+- Pembatasan laju (rate limit) dan penguncian sementara setelah gagal masuk berulang.
+- Pemeriksaan keamanan menyeluruh: kepemilikan data, kebocoran rahasia, pesan error.
+- **Pencadangan otomatis** — menutup risiko R15.
+- Pemeriksaan akurasi prediksi terhadap kenyataan.
+- Peninjauan ulang kategori bawaan berdasarkan pemakaian nyata.
+- Kemasan Android: ikon, nama, versi, penandatanganan rilis.
+- Pemeriksaan biaya akhir (Gemini, hosting, Play Store) — **diperiksa, bukan dikarang**.
+- Pemberitahuan privasi: apa yang dikirim ke layanan AI.
+
+**File terpengaruh:** `app/core/database.py`, `app/api/v1/export.py`, `app/api/v1/account.py`, `app/core/rate_limit.py`, `app/core/backup.py`, `mobile/android/*`, `mobile/pubspec.yaml`, `README.md`, `ARCHITECTURE.md` (pembaruan), `tests/*`
+
+**Perintah yang dijalankan:**
+```bash
+alembic upgrade head
+pytest --cov=app
+ruff check .
+mypy app
+cd mobile && flutter analyze && flutter test && flutter build appbundle --release
+```
+
+**Hasil yang diharapkan:** Aplikasi siap dipakai sehari-hari dan siap dirilis.
+
+**Kriteria terima:**
+- [ ] Seluruh migrasi berjalan di PostgreSQL tanpa perubahan
+- [ ] Ekspor CSV berisi data yang benar dan bisa dibuka di aplikasi tabel
+- [ ] Penghapusan akun benar-benar menghapus seluruh data pengguna
+- [ ] Pembatasan laju bekerja pada endpoint AI dan login
+- [ ] Tidak ada rahasia yang bocor di kode, log, atau pesan error
+- [ ] Pencadangan otomatis berjalan dan hasilnya bisa dipulihkan (diuji)
+- [ ] Laporan akurasi prediksi dibuat dari data nyata, apa adanya
+- [ ] `flutter build appbundle --release` berhasil
+- [ ] Pemberitahuan privasi ditampilkan di aplikasi
+- [ ] Biaya nyata diperiksa dan dilaporkan sebagai fakta yang sudah diverifikasi
+- [ ] Seluruh tes lulus; cakupan modul perhitungan tetap 100%
+
+**Pesan commit:** `Tahap 17: pengerasan rilis`
+
+---
+
+## Setelah Tahap 17 — gagasan, belum masuk lingkup
+
+Ditulis supaya tercatat, **bukan** sebagai janji. Semua ini butuh persetujuan pengguna sebelum dikerjakan:
+
+- Sinkronisasi lintas perangkat.
+- Dukungan banyak pengguna dalam satu rumah tangga.
+- Anggaran (budget) dan target menabung.
+- Impor dari mutasi bank (format CSV bank tertentu).
+- Pengingat mencatat transaksi.
+- Widget layar utama Android.
+- Mata uang selain rupiah.
+- Versi iOS.
+- Versi web.
+
+---
+
+## Lampiran — Hal yang perlu diverifikasi sebelum tahap tertentu
+
+| Yang perlu diverifikasi | Tahap | Kalau ternyata tidak sesuai |
+|---|---|---|
+| Versi paket Python yang tersedia untuk Python 3.14 | 2 | Siapkan venv Python 3.12/3.13 |
+| Nama model Gemini & kesesuaiannya | 9 | Pilih model lain, atau AI hanya untuk ringkasan |
+| Kuota gratis & batas kecepatan Gemini | 9 | Kurangi pemakaian AI, atau hentikan dan lapor ke pengguna |
+| Harga Gemini | 9 | Sama seperti di atas |
+| Ketentuan penggunaan data Gemini | 9 | Ganti penyedia, atau nonaktifkan AI |
+| Ukuran & kecepatan model faster-whisper | 11 | Pakai model lebih kecil (`tiny`/`base`) |
+| Ketersediaan JDK / Android Studio | 12 | Pasang dulu; tahap tidak bisa dimulai tanpanya |
+| Versi paket Flutter | 12 | Sesuaikan di `pubspec.yaml` |
+| Biaya & opsi hosting backend | 17 | Tetap jalankan di komputer sendiri |
+| Biaya pendaftaran Play Store | 17 | Tunda rilis, tetap pakai secara pribadi |
+| Ketentuan privasi Play Store untuk data keuangan | 17 | Sesuaikan pemberitahuan privasi aplikasi |
+
+---
+
+## Aturan pelaporan setiap tahap
+
+Setiap tahap selesai, laporan harus memuat — tanpa kecuali:
+
+1. **Langkah yang selesai** dan apa yang sekarang bisa dilakukan.
+2. **File yang berubah** (ditambah, diubah).
+3. **Hasil tes** — keluaran apa adanya. Kalau tidak dijalankan, tulis "belum dijalankan".
+4. **Hash commit**.
+5. **Batasan** — apa yang belum selesai atau belum terbukti.
+6. **Rekomendasi tahap berikutnya.**
+7. Lalu **berhenti dan menunggu persetujuan.**
+
+Hasil tes tidak pernah dikarang. Ketersediaan API, kuota, dan kredensial tidak pernah diasumsikan.
+
+
+
