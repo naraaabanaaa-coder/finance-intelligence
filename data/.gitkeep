@@ -1,0 +1,5 @@
+"""Berkas data (database SQLite).
+
+Folder ini disimpan di git hanya lewat berkas ``.gitkeep`` ini; isi
+database (``*.db``) diabaikan sesuai ``.gitignore``.
+"""

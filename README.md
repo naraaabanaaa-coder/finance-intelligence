@@ -2,7 +2,7 @@
 
 Aplikasi keuangan pribadi **Android-first** dengan kecerdasan buatan: dashboard keuangan pintar, prediksi arus kas, analisis pengeluaran, dan input transaksi lewat teks atau suara bahasa Indonesia.
 
-> **Status:** Tahap 1 — dokumen arsitektur dan roadmap selesai. Belum ada kode aplikasi.
+> **Status:** Tahap 2 — kerangka backend FastAPI selesai. Belum ada database, autentikasi, atau AI.
 > Lihat [ROADMAP.md](ROADMAP.md) untuk urutan tahap berikutnya.
 
 ## Empat modul inti
@@ -33,7 +33,44 @@ Aplikasi keuangan pribadi **Android-first** dengan kecerdasan buatan: dashboard 
 
 ## Cara menjalankan
 
-Belum tersedia. Akan diisi pada tahap fondasi backend.
+Butuh Python 3.12 atau lebih baru. Diverifikasi pada **Python 3.14.3**.
+
+```bash
+# 1. Buat lingkungan Python terpisah
+python -m venv .venv
+
+# 2. Aktifkan (Windows PowerShell)
+.venv\Scripts\Activate.ps1
+
+# 3. Pasang dependensi
+pip install -r requirements.txt
+
+# 4. Siapkan konfigurasi
+cp .env.example .env
+
+# 5. Jalankan server
+uvicorn app.main:app --reload
+```
+
+Server berjalan di `http://127.0.0.1:8000`. Coba:
+
+```bash
+curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8000/api/v1/health
+```
+
+Dokumentasi API otomatis tersedia di `http://127.0.0.1:8000/docs`.
+
+### Menjalankan tes dan pemeriksa kode
+
+```bash
+pytest
+ruff check .
+ruff format --check .
+mypy app
+```
+
+Belum ada aplikasi Android. Pekerjaan Flutter dimulai pada Tahap 12.
 
 ## Struktur proyek
 

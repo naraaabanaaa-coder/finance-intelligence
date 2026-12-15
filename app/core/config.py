@@ -1,0 +1,86 @@
+"""Konfigurasi aplikasi.
+
+Semua nilai dibaca dari variabel lingkungan (berkas ``.env``). Berkas ``.env``
+tidak pernah di-commit; contohnya ada di ``.env.example``.
+
+Aturan proyek: rahasia hanya boleh berada di ``.env``. Jangan menuliskan nilai
+rahasia di dalam kode, di dalam berkas ini, atau di dalam tes.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Nilai konfigurasi aplikasi.
+
+    Setiap kolom di bawah ini punya padanan nama di ``.env``. Nama variabel
+    lingkungan ditulis dengan huruf besar, contoh ``APP_PORT`` untuk ``app_port``.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # --- Aplikasi ---
+    app_name: str = "Finance Intelligence AI"
+    app_env: str = "development"
+    app_host: str = "127.0.0.1"
+    app_port: int = 8000
+    app_timezone: str = "Asia/Jakarta"
+
+    # --- Database ---
+    # Belum dipakai pada Tahap 2 (belum ada model). Sudah dibaca sekarang supaya
+    # berkas .env yang sama tetap berlaku saat Tahap 3 dimulai.
+    database_url: str = "sqlite:///./data/finance.db"
+
+    # --- Keamanan ---
+    # Nilai contoh dari .env.example sengaja dikenali supaya aplikasi berhenti
+    # dengan pesan yang jelas kalau pengguna lupa menggantinya.
+    secret_key: str = "ubah-dengan-nilai-acak-panjang"
+    access_token_expire_minutes: int = 30
+    refresh_token_expire_days: int = 14
+
+    # --- AI (LLM) ---
+    # Hanya untuk ekstraksi teks dan ringkasan. Tidak untuk menghitung uang.
+    # Kosong berarti fitur AI dimatikan; aplikasi tetap berjalan dengan input manual.
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.0-flash"
+    llm_max_requests_per_day: int = Field(default=200, ge=0)
+
+    # --- Speech-to-text ---
+    stt_provider: str = "local"
+    stt_model: str = "small"
+    stt_language: str = "id"
+
+    @property
+    def is_development(self) -> bool:
+        """True kalau aplikasi berjalan di mode pengembangan."""
+        return self.app_env.lower() in {"development", "dev", "local"}
+
+    @property
+    def is_placeholder_secret(self) -> bool:
+        """True kalau SECRET_KEY masih berisi nilai contoh dari .env.example.
+
+        Dipakai untuk memperingatkan pengguna. Belum menghentikan aplikasi,
+        karena Tahap 2 belum memakai token apa pun.
+        """
+        return self.secret_key.strip() in {"", "ubah-dengan-nilai-acak-panjang"}
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Ambil konfigurasi (dibuat sekali, lalu disimpan di memori).
+
+    Dibuat sekali supaya berkas ``.env`` tidak dibaca ulang berulang kali dan
+    supaya seluruh aplikasi memakai nilai yang sama. Di dalam tes, panggil
+    ``get_settings.cache_clear()`` kalau perlu memuat ulang konfigurasi.
+    """
+    return Settings()

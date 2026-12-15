@@ -1,0 +1,15 @@
+"""Rute API versi 1.
+
+Semua rute digabung di sini supaya ``app/main.py`` cukup memanggil satu fungsi.
+Penambahan modul baru (transaksi, dashboard, dan seterusnya) dilakukan dengan
+membuat berkas rute baru di folder ini lalu mendaftarkannya di bawah.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter
+
+from app.api.v1 import health
+
+api_router = APIRouter()
+api_router.include_router(health.router, tags=["kesehatan"])

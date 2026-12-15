@@ -1,0 +1,22 @@
+# =====================================================================
+# Dependensi backend Finance Intelligence AI
+# Versi dipatok persis seperti yang benar-benar terpasang dan teruji
+# pada Python 3.14.3 (Tahap 2, 2026-02-15).
+#
+# Pasang dengan:  pip install -r requirements.txt
+# =====================================================================
+
+# --- Kerangka API ---
+fastapi==0.168.1
+uvicorn[standard]==0.57.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+
+# --- Pengujian ---
+pytest==9.2.0
+httpx==0.29.0          # dipakai TestClient untuk menguji API tanpa server
+pytest-cov==7.1.0
+
+# --- Mutu kode ---
+ruff==0.17.7
+mypy==2.4.1
