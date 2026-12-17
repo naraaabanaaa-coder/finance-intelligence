@@ -1,7 +1,7 @@
 # =====================================================================
 # Dependensi backend Finance Intelligence AI
 # Versi dipatok persis seperti yang benar-benar terpasang dan teruji
-# pada Python 3.14.3 (Tahap 2, 2026-02-15).
+# pada Python 3.14.3 (Tahap 2, 2026-02-15; diperbarui Tahap 4).
 #
 # Pasang dengan:  pip install -r requirements.txt
 # =====================================================================
@@ -17,6 +17,11 @@ sqlalchemy==2.1.10
 alembic==1.20.1
 # Driver PostgreSQL, dipakai saat pindah dari SQLite (Tahap 17):
 # psycopg[binary]
+
+# --- Keamanan ---
+argon2-cffi==25.1.0     # hash kata sandi Argon2id
+pyjwt==2.15.1           # membuat & memeriksa JWT
+email-validator==2.4.0  # validasi alamat email (dipakai Pydantic)
 
 # --- Pengujian ---
 pytest==9.2.0

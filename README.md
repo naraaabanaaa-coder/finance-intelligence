@@ -2,7 +2,7 @@
 
 Aplikasi keuangan pribadi **Android-first** dengan kecerdasan buatan: dashboard keuangan pintar, prediksi arus kas, analisis pengeluaran, dan input transaksi lewat teks atau suara bahasa Indonesia.
 
-> **Status:** Tahap 3 — skema database dan migrasi awal selesai. Belum ada autentikasi, AI, atau aplikasi Android.
+> **Status:** Tahap 4 — autentikasi pengguna selesai. Skema database dan migrasi sudah ada. Belum ada modul keuangan, AI, atau aplikasi Android.
 > Lihat [ROADMAP.md](ROADMAP.md) untuk urutan tahap berikutnya.
 
 ## Empat modul inti
@@ -64,6 +64,26 @@ curl http://127.0.0.1:8000/api/v1/health
 
 Dokumentasi API otomatis tersedia di `http://127.0.0.1:8000/docs`.
 
+### Endpoint yang sudah ada
+
+| Method | Alamat | Fungsi |
+|---|---|---|
+| `GET` | `/health` | Pemeriksaan kesehatan |
+| `GET` | `/api/v1/health` | Pemeriksaan kesehatan (versi API) |
+| `POST` | `/api/v1/auth/register` | Daftar akun baru |
+| `POST` | `/api/v1/auth/login` | Masuk |
+| `POST` | `/api/v1/auth/refresh` | Perbarui token |
+| `POST` | `/api/v1/auth/logout` | Keluar |
+| `GET` | `/api/v1/auth/me` | Data pengguna yang sedang masuk |
+| `PATCH` | `/api/v1/auth/me` | Ubah profil |
+| `POST` | `/api/v1/auth/change-password` | Ganti kata sandi |
+
+Endpoint yang butuh login memakai header:
+
+```
+Authorization: Bearer <access_token>
+```
+
 ### Mengubah bentuk database
 
 Bentuk database diubah lewat **migrasi**, bukan dengan mengedit tabel langsung:
@@ -101,11 +121,12 @@ finance-intelligence/
 ├── app/                # backend FastAPI
 │   ├── main.py         # titik masuk aplikasi
 │   ├── api/v1/         # rute endpoint
+│   ├── api/deps.py     # dependency (pengguna yang sedang masuk)
 │   ├── core/           # konfigurasi, database, keamanan, logging
 │   ├── models/         # tabel database
 │   ├── schemas/        # bentuk data JSON
-│   ├── services/       # aturan bisnis & perhitungan uang (masih kosong)
-│   ├── repositories/   # akses database (masih kosong)
+│   ├── services/       # aturan bisnis & perhitungan uang
+│   ├── repositories/   # akses database
 │   └── seed/           # kategori bawaan bahasa Indonesia
 ├── tests/              # tes backend
 └── data/               # database SQLite (tidak masuk git)

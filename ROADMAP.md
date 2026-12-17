@@ -34,8 +34,8 @@ Setiap tahap dirancang supaya:
 | 0 | Fondasi proyek | ✅ Selesai | `8870c96` |
 | 1 | Dokumen arsitektur & roadmap | ✅ Selesai | `422bede` |
 | 2 | Kerangka backend FastAPI | ✅ Selesai | `083d0eb` |
-| 3 | Database & migrasi awal | 🔄 Sedang dikerjakan | — |
-| 4 | Autentikasi pengguna | ⬜ Belum | — |
+| 3 | Database & migrasi awal | ✅ Selesai | `737b2a0` |
+| 4 | Autentikasi pengguna | 🔄 Sedang dikerjakan | — |
 | 5 | Akun & kategori | ⬜ Belum | — |
 | 6 | Transaksi manual | ⬜ Belum | — |
 | 7 | Mesin perhitungan deterministik | ⬜ Belum | — |
@@ -193,6 +193,7 @@ curl http://127.0.0.1:8000/health
 **Lingkup:**
 - Sambungan database di `app/core/database.py`.
 - Model SQLAlchemy untuk 8 tabel: `users`, `accounts`, `categories`, `transactions`, `clarifications`, `recurring_rules`, `forecasts`, `audit_log`.
+  (Tahap 4 menambah satu tabel lagi: `refresh_tokens`.)
 - Alembic disiapkan (`alembic.ini`, `alembic/env.py`).
 - Satu migrasi awal yang membuat seluruh tabel + indeks + kunci asing.
 - `tests/test_models.py` — menguji batasan skema.
@@ -210,6 +211,8 @@ pytest
 
 **Hasil yang diharapkan:** Berkas `data/finance.db` terbentuk dengan 8 tabel, migrasi bisa naik dan turun tanpa error.
 
+> **Catatan:** jumlah tabel di atas (8) berlaku untuk Tahap 3. Pada Tahap 4 ditambah satu tabel lagi, `refresh_tokens`, lewat migrasi `0002`. Sekarang totalnya 9 tabel.
+
 **Kriteria terima:**
 - [ ] `alembic upgrade head` membuat seluruh tabel sesuai rancangan
 - [ ] `alembic downgrade -1` lalu `upgrade head` berjalan tanpa error (migrasi bisa dibatalkan)
@@ -224,39 +227,50 @@ pytest
 
 ---
 
-## Tahap 4 — Autentikasi pengguna ⬜
+## Tahap 4 — Autentikasi pengguna ✅
+
+**Status:** Selesai — commit (lihat riwayat git) "Tahap 4: autentikasi JWT dan Argon2"
 
 **Tujuan:** Pengguna bisa mendaftar, masuk, dan tetap masuk dengan aman. Setiap data terikat pada satu pengguna.
 
 **Lingkup:**
-- Hash kata sandi Argon2id.
-- Penerbitan dan pemeriksaan JWT (access + refresh).
-- Endpoint: `register`, `login`, `refresh`, `logout`, `me`, `change-password`.
-- Ketergantungan (dependency) FastAPI untuk mengambil pengguna yang sedang masuk.
+- Hash kata sandi Argon2id (`argon2-cffi`).
+- Penerbitan dan pemeriksaan JWT (access + refresh) memakai **PyJWT** — dipilih karena ringkas dan tidak butuh pustaka `cryptography` untuk HS256.
+- Endpoint: `register`, `login`, `refresh`, `logout`, `me` (GET & PATCH), `change-password`.
+- Ketergantungan (dependency) FastAPI `get_current_user` untuk mengambil pengguna yang sedang masuk.
 - Aturan kekuatan kata sandi dan pesan dalam bahasa Indonesia.
-- Tabel/penyimpanan refresh token agar bisa dicabut.
-- `tests/test_auth.py`.
+- Tabel `refresh_tokens` (migrasi `0002`) supaya refresh token bisa dicabut.
+- Normalisasi email ke huruf kecil.
+- `tests/test_auth.py` — 34 tes.
 
-**File terpengaruh:** `app/core/security.py`, `app/api/v1/auth.py`, `app/schemas/auth.py`, `app/services/auth_service.py`, `app/repositories/user_repository.py`, `app/models/user.py`, migrasi baru, `tests/test_auth.py`
+**File terpengaruh:** `app/core/security.py`, `app/api/v1/auth.py`, `app/api/deps.py`, `app/schemas/auth.py`, `app/services/auth_service.py`, `app/repositories/user_repository.py`, `app/models/refresh_token.py`, `alembic/versions/0002_tabel_refresh_token.py`, `tests/test_auth.py`, `tests/conftest.py`, `requirements.txt`, `.env.example`
 
 **Perintah yang dijalankan:**
 ```bash
 alembic upgrade head
 pytest tests/test_auth.py -v
 ruff check .
+mypy app
 ```
 
 **Hasil yang diharapkan:** Daftar dan masuk berhasil, token bisa disegarkan, token lama bisa dicabut.
 
 **Kriteria terima:**
-- [ ] Kata sandi disimpan sebagai hash Argon2id; tidak ada kata sandi asli di database maupun log
-- [ ] Dua pengguna dengan kata sandi sama menghasilkan hash berbeda (ada *salt*)
-- [ ] Access token kedaluwarsa ditolak dengan kode `UNAUTHORIZED`
-- [ ] Token dengan tanda tangan salah ditolak
-- [ ] Refresh token bisa dicabut dan setelah dicabut tidak berlaku lagi
-- [ ] Pesan gagal masuk tidak membedakan "email tidak ada" dan "sandi salah"
-- [ ] Endpoint data tanpa token ditolak
-- [ ] Tes lulus
+- [x] Kata sandi disimpan sebagai hash Argon2id; tidak ada kata sandi asli di database maupun log
+- [x] Dua pengguna dengan kata sandi sama menghasilkan hash berbeda (ada *salt*)
+- [x] Access token kedaluwarsa ditolak dengan kode `UNAUTHORIZED`
+- [x] Token dengan tanda tangan salah ditolak
+- [x] Refresh token bisa dicabut dan setelah dicabut tidak berlaku lagi
+- [x] Pesan gagal masuk tidak membedakan "email tidak ada" dan "sandi salah"
+- [x] Endpoint data tanpa token ditolak
+- [x] Tes lulus
+
+**Keputusan tambahan yang diambil di tahap ini:**
+- **Rotasi refresh token** — setiap penukaran mencabut token lama. Token lama hanya bisa dipakai satu kali.
+- **Yang disimpan di database hanya `jti`**, bukan tokennya. Kalau isi database bocor, token yang bisa dipakai tidak ikut bocor.
+- **Ganti kata sandi mencabut seluruh sesi lain** — orang mengganti kata sandi justru karena menduga akunnya dibobol.
+- **Waktu jawaban dibuat sama** untuk email tidak terdaftar dan sandi salah (hash palsu tetap diverifikasi), supaya selisih waktu tidak bisa dipakai menebak email terdaftar.
+- **`SECRET_KEY` minimal 32 byte** — standar HMAC-SHA256. Nilai contoh di `.env.example` diperbarui agar memenuhi syarat ini.
 
 **Pesan commit:** `Tahap 4: autentikasi JWT dan Argon2`
 

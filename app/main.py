@@ -63,6 +63,10 @@ def create_app() -> FastAPI:
         logger.warning(
             "SECRET_KEY masih berisi nilai contoh. Ganti sebelum dipakai di luar pengembangan."
         )
+    elif settings.secret_key_too_short:
+        logger.warning(
+            "SECRET_KEY lebih pendek dari 32 byte. Sebaiknya pakai kunci acak yang lebih panjang."
+        )
 
     logger.info(
         "aplikasi siap",

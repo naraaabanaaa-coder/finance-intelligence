@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from app.models.category import Category
     from app.models.forecast import Forecast
     from app.models.recurring_rule import RecurringRule
+    from app.models.refresh_token import RefreshToken
     from app.models.transaction import Transaction
 
 
@@ -53,6 +54,9 @@ class User(Base, TimestampMixin):
         back_populates="user", cascade="all, delete-orphan"
     )
     audit_logs: Mapped[list[AuditLog]] = relationship(back_populates="user")
+    refresh_tokens: Mapped[list[RefreshToken]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
     def __repr__(self) -> str:
         return f"<User {self.id} {self.email}>"

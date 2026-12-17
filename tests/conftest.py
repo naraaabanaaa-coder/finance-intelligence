@@ -20,14 +20,23 @@ from app.core.database import create_db_engine
 from app.main import create_app
 from app.models import Base
 
+# Kata sandi contoh yang dipakai di banyak tes. Cukup panjang supaya lolos
+# aturan kekuatan kata sandi.
+PASSWORD_CONTOH = "sandi-panjang-123"
+
 
 @pytest.fixture(autouse=True)
-def _clear_settings_cache() -> Iterator[None]:
+def _clear_settings_cache(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Pastikan konfigurasi dibaca ulang di setiap tes.
 
     ``get_settings`` menyimpan hasilnya di memori. Tanpa ini, tes yang mengubah
     variabel lingkungan bisa terpengaruh tes sebelumnya.
+
+    ``SECRET_KEY`` juga diganti dengan nilai tetap khusus tes, supaya token yang
+    dibuat satu tes bisa diperiksa tes lain dan tidak bergantung pada isi
+    ``.env`` di komputer mana pun.
     """
+    monkeypatch.setenv("SECRET_KEY", "kunci-rahasia-khusus-tes-yang-panjang")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
@@ -57,10 +66,33 @@ def session(engine: Engine) -> Iterator[Session]:
 
 
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def client(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     """Klien HTTP untuk menguji aplikasi tanpa menjalankan server sungguhan.
 
-    Aplikasi dibuat baru untuk setiap tes supaya tes tidak saling mempengaruhi.
+    Aplikasi diarahkan ke database sementara milik tes ini, bukan database
+    pengembangan. Aplikasi dibuat baru untuk setiap tes supaya tes tidak saling
+    mempengaruhi.
     """
-    with TestClient(create_app()) as test_client:
+    from sqlalchemy.orm import sessionmaker
+
+    from app.core.database import get_session
+
+    # Arahkan sesi database aplikasi ke database sementara milik tes ini.
+    test_session_factory = sessionmaker(
+        bind=engine, autoflush=False, expire_on_commit=False, future=True
+    )
+
+    def _override_get_session() -> Iterator[Session]:
+        db_session = test_session_factory()
+        try:
+            yield db_session
+        finally:
+            db_session.close()
+
+    app = create_app()
+    app.dependency_overrides[get_session] = _override_get_session
+
+    with TestClient(app) as test_client:
         yield test_client
+
+    app.dependency_overrides.clear()

@@ -24,6 +24,7 @@ EXPECTED_TABLES = {
     "clarifications",
     "forecasts",
     "recurring_rules",
+    "refresh_tokens",
     "transactions",
     "users",
 }

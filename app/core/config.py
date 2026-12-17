@@ -14,6 +14,10 @@ from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Panjang minimum SECRET_KEY, dalam byte. Standar yang umum dipakai untuk
+# HMAC-SHA256 adalah kunci minimal 32 byte.
+MIN_SECRET_KEY_BYTES = 32
+
 
 class Settings(BaseSettings):
     """Nilai konfigurasi aplikasi.
@@ -42,9 +46,10 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/finance.db"
 
     # --- Keamanan ---
-    # Nilai contoh dari .env.example sengaja dikenali supaya aplikasi berhenti
-    # dengan pesan yang jelas kalau pengguna lupa menggantinya.
-    secret_key: str = "ubah-dengan-nilai-acak-panjang"
+    # Nilai contoh dari .env.example sengaja dikenali supaya aplikasi memberi
+    # peringatan kalau pengguna lupa menggantinya. Nilainya sama persis dengan
+    # yang tertulis di .env.example.
+    secret_key: str = "ubah-dengan-nilai-acak-panjang-minimal-32-byte"
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 14
 
@@ -72,7 +77,17 @@ class Settings(BaseSettings):
         Dipakai untuk memperingatkan pengguna. Belum menghentikan aplikasi,
         karena Tahap 2 belum memakai token apa pun.
         """
-        return self.secret_key.strip() in {"", "ubah-dengan-nilai-acak-panjang"}
+        return self.secret_key.strip() in {"", "ubah-dengan-nilai-acak-panjang-minimal-32-byte"}
+
+    @property
+    def secret_key_too_short(self) -> bool:
+        """True kalau SECRET_KEY lebih pendek dari yang aman.
+
+        Standar yang umum dipakai untuk HMAC-SHA256 adalah kunci minimal 32
+        byte. Kunci yang lebih pendek tidak otomatis tidak aman, tapi yang
+        direkomendasikan adalah minimal 32 byte, jadi kami sarankan yang sama.
+        """
+        return len(self.secret_key.encode("utf-8")) < MIN_SECRET_KEY_BYTES
 
 
 @lru_cache

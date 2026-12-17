@@ -312,12 +312,13 @@ users ──┬──< accounts ──< transactions >── categories
         ├──< categories
         ├──< recurring_rules
         ├──< forecasts
+        ├──< refresh_tokens
         └──< audit_log
 
 Keterangan:  ──<  berarti "satu ke banyak" (one-to-many)
 ```
 
-Versi teks: satu `user` punya banyak `accounts`, banyak `categories`, banyak `transactions`, banyak `recurring_rules`, banyak `forecasts`, dan banyak `audit_log`. Satu `transaction` milik satu `account` dan satu `category`, serta bisa punya banyak `clarifications`.
+Versi teks: satu `user` punya banyak `accounts`, banyak `categories`, banyak `transactions`, banyak `clarifications`, banyak `recurring_rules`, banyak `forecasts`, banyak `refresh_tokens`, dan banyak `audit_log`. Satu `transaction` milik satu `account` dan satu `category`, serta bisa punya banyak `clarifications`.
 
 ### 5.3 Daftar tabel
 
@@ -485,6 +486,27 @@ Indeks: `user_id`, `(user_id, horizon_start)`.
 Indeks: `user_id`, `(entity, entity_id)`, `created_at`.
 
 **Yang tidak boleh masuk log:** kata sandi, hash kata sandi, token, kunci API, dan isi transaksi lengkap. Log bukan tempat data rahasia.
+
+#### `refresh_tokens` — daftar refresh token yang bisa dicabut
+
+Ditambahkan pada Tahap 4 (autentikasi).
+
+| Kolom | Tipe | Keterangan |
+|---|---|---|
+| `id` | PK | |
+| `user_id` | FK → `users.id`, NOT NULL | Pemilik token |
+| `jti` | VARCHAR(64), UNIQUE, NOT NULL | Id unik token. **Yang disimpan, bukan tokennya** |
+| `expires_at` | TIMESTAMP, NOT NULL | Batas masa berlaku |
+| `revoked_at` | TIMESTAMP, NULL | Terisi berarti sudah dicabut (keluar atau ganti kata sandi) |
+| `created_at` | TIMESTAMP (UTC) | |
+
+Indeks: `jti` (unik), `user_id`, `(user_id, revoked_at)`.
+
+**Kenapa tabel ini ada:** tanpa daftar refresh token, token yang sudah dicuri tetap berlaku sampai kedaluwarsa sendiri, dan pengguna tidak punya cara untuk keluar paksa.
+
+**Kenapa disimpan `jti`, bukan tokennya:** kalau isi database bocor, penyerang tidak langsung mendapat token yang bisa dipakai. `jti` saja tidak berguna tanpa kunci penandatanganannya.
+
+**Rotasi token:** setiap kali refresh token ditukar, token lama **dicabut** dan yang baru diterbitkan. Jadi token lama hanya bisa dipakai satu kali — kalau bocor, orang yang memegangnya tidak langsung bisa memakainya berulang kali.
 
 ### 5.4 Aturan umum tabel
 
@@ -1061,10 +1083,15 @@ Data keuangan adalah data paling pribadi yang dimiliki seseorang. Bagian ini men
 | Hash kata sandi | **Argon2id** | Algoritma modern yang dirancang lambat, sehingga sulit dipecahkan paksa. Lebih baik daripada MD5/SHA yang cepat. |
 | Kata sandi asli | **Tidak pernah disimpan** | Hanya hash-nya |
 | Access token | JWT, masa berlaku pendek (`ACCESS_TOKEN_EXPIRE_MINUTES`, contoh 30 menit) | Kalau dicuri, masa pakainya singkat |
-| Refresh token | Masa berlaku lebih panjang (`REFRESH_TOKEN_EXPIRE_DAYS`, contoh 14 hari), disimpan di database dan **bisa dicabut** | Memungkinkan logout paksa dan pencabutan sesi |
+| Refresh token | Masa berlaku lebih panjang (`REFRESH_TOKEN_EXPIRE_DAYS`, contoh 14 hari), **jti**-nya disimpan di tabel `refresh_tokens` dan **bisa dicabut** | Memungkinkan logout paksa dan pencabutan sesi |
 | Penyimpanan token di Android | `flutter_secure_storage` (Keystore Android) | Terenkripsi oleh sistem, tidak bisa dibaca aplikasi lain |
-| Algoritma JWT | Ditetapkan di kode, tidak menerima `alg` dari klien | Mencegah serangan yang mengubah algoritma |
+| Algoritma JWT | Ditetapkan di kode (`HS256`), tidak menerima `alg` dari klien | Mencegah serangan yang mengubah algoritma |
+| Pustaka JWT | **PyJWT** (dipilih Tahap 4) | Ringkas, tidak butuh pustaka `cryptography` untuk HS256 |
 | Klaim token | `sub` (id pengguna), `exp`, `iat`, `jti`, `type` | `jti` memungkinkan pencabutan token tertentu |
+| Yang disimpan di database | **hanya `jti`**, bukan tokennya | Kalau isi database bocor, token yang bisa dipakai tidak langsung ikut bocor |
+| Rotasi refresh token | Setiap penukaran **mencabut** token lama dan menerbitkan yang baru | Token lama tidak bisa dipakai dua kali; kalau bocor, hanya bisa dipakai sekali |
+| Panjang `SECRET_KEY` | Minimal 32 byte (standar HMAC-SHA256) | Kunci pendek membuat token lebih mudah ditebak |
+| Sesi setelah ganti kata sandi | **Semua** sesi lain dicabut | Orang mengganti kata sandi justru karena menduga akunnya dibobol — sesi penyerang harus ikut mati |
 
 Aturan penting: **setiap endpoint data wajib memeriksa bahwa data yang diminta milik pengguna yang sedang masuk.** Ini disebut pemeriksaan kepemilikan. Tanpa ini, pengguna A bisa membaca transaksi pengguna B hanya dengan menebak id. Ini kesalahan paling umum pada API dan akan diuji khusus.
 
@@ -1385,8 +1412,9 @@ Versi yang sudah terpasang dan teruji ada di `requirements.txt`. Tabel berikut m
 | `pydantic` + `pydantic-settings` | Validasi data & pembacaan konfigurasi dari `.env` | ✅ Terpasang (Tahap 2) |
 | `sqlalchemy` | ORM — jembatan antara kode Python dan database | ✅ Terpasang (Tahap 3) |
 | `alembic` | Migrasi database (perubahan skema yang terkendali) | ✅ Terpasang (Tahap 3) |
-| `argon2-cffi` | Hash kata sandi Argon2id | Belum (Tahap 4) |
-| `python-jose[cryptography]` atau `pyjwt` | Membuat & memeriksa JWT — **pilih satu saat implementasi** | Belum (Tahap 4) |
+| `argon2-cffi` | Hash kata sandi Argon2id | ✅ Terpasang (Tahap 4) |
+| `pyjwt` | Membuat & memeriksa JWT — **dipilih** pada Tahap 4 (ringkas, tanpa butuh `cryptography` untuk HS256) | ✅ Terpasang (Tahap 4) |
+| `email-validator` | Validasi alamat email untuk Pydantic | ✅ Terpasang (Tahap 4) |
 | `python-multipart` | Menerima unggahan berkas (audio) | Belum (Tahap 11) |
 | `httpx` | Memanggil API Gemini | ✅ Terpasang (Tahap 2, dipakai juga oleh TestClient) |
 | `faster-whisper` | Transkripsi suara lokal | Belum (Tahap 11) |

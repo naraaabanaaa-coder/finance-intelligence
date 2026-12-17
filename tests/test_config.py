@@ -34,8 +34,13 @@ def test_membaca_dari_variabel_lingkungan(monkeypatch: pytest.MonkeyPatch) -> No
     assert settings.gemini_api_key == "kunci-dari-lingkungan"
 
 
-def test_secret_key_bawaan_dikenali_sebagai_contoh() -> None:
-    """Nilai contoh dari .env.example dikenali supaya bisa diperingatkan."""
+def test_secret_key_bawaan_dikenali_sebagai_contoh(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nilai bawaan (contoh dari .env.example) dikenali supaya bisa diperingatkan.
+
+    Variabel lingkungan ``SECRET_KEY`` dihapus lebih dulu, karena fixture
+    overarching menyetelnya. Yang diuji di sini adalah **nilai bawaan**.
+    """
+    monkeypatch.delenv("SECRET_KEY", raising=False)
     settings = Settings(_env_file=None)
 
     assert settings.is_placeholder_secret is True
@@ -46,6 +51,29 @@ def test_secret_key_asli_tidak_dianggap_contoh() -> None:
     settings = Settings(_env_file=None, secret_key="nilai-acak-yang-panjang-sekali")
 
     assert settings.is_placeholder_secret is False
+
+
+def test_secret_key_pendek_dikenali() -> None:
+    """SECRET_KEY di bawah 32 byte ditandai sebagai terlalu pendek.
+
+    Kunci yang pendek untuk HMAC-SHA256 tidak ideal; minimal 32 byte adalah
+    standar yang umum dipakai.
+    """
+    assert Settings(_env_file=None, secret_key="pendek").secret_key_too_short is True
+    assert Settings(_env_file=None, secret_key="a" * 32).secret_key_too_short is False
+    assert Settings(_env_file=None, secret_key="a" * 48).secret_key_too_short is False
+
+
+def test_secret_key_placeholder_dikenal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nilai contoh di .env.example dikenali sebagai placeholder."""
+    monkeypatch.delenv("SECRET_KEY", raising=False)
+    settings = Settings(_env_file=None)
+
+    assert settings.is_placeholder_secret is True
+    # Nilai contoh itu sendiri harus cukup panjang, supaya siapa pun yang
+    # menyalin .env.example tanpa mengubahnya tidak langsung mendapat
+    # peringatan "terlalu pendek" juga.
+    assert settings.secret_key_too_short is False
 
 
 def test_get_settings_menyimpan_hasil() -> None:

@@ -14,6 +14,7 @@ from app.models.category import Category
 from app.models.clarification import Clarification, ClarificationField
 from app.models.forecast import Forecast
 from app.models.recurring_rule import Frequency, RecurringRule
+from app.models.refresh_token import RefreshToken
 from app.models.transaction import (
     InputMethod,
     Transaction,
@@ -34,6 +35,7 @@ __all__ = [
     "Frequency",
     "InputMethod",
     "RecurringRule",
+    "RefreshToken",
     "Transaction",
     "TransactionStatus",
     "TransactionType",

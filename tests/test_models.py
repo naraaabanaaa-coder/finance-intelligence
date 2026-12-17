@@ -36,6 +36,8 @@ EXPECTED_TABLES = {
     "recurring_rules",
     "forecasts",
     "audit_log",
+    # Ditambahkan pada Tahap 4: daftar refresh token yang bisa dicabut.
+    "refresh_tokens",
 }
 
 
