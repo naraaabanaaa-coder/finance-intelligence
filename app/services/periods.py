@@ -31,12 +31,15 @@ _PERIOD_NAMES: dict[str, tuple[str, int, int]] = {
     "last-week": ("week", 7, 0),
     "bulan-ini": ("month", 0, 1),
     "this-month": ("month", 0, 1),
+    "this_month": ("month", 0, 1),
     "bulan-lalu": ("month", 0, 1),
     "last-month": ("month", 0, 1),
+    "last_month": ("month", 0, 1),
     "tahun-ini": ("year", 0, 12),
     "year-to-date": ("year", 0, 12),
     "tahun-lalu": ("year", 0, 12),
     "last-year": ("year", 0, 12),
+    "last_year": ("year", 0, 12),
     "7-hari": ("rolling", 7, 0),
     "last-7-days": ("rolling", 7, 0),
     "14-hari": ("rolling", 14, 0),
@@ -46,10 +49,13 @@ _PERIOD_NAMES: dict[str, tuple[str, int, int]] = {
     "90-hari": ("rolling", 90, 0),
     "last-90-days": ("rolling", 90, 0),
     "3-bulan": ("rolling", 0, 3),
+    "3_months": ("rolling", 0, 3),
     "last-3-months": ("rolling", 0, 3),
     "6-bulan": ("rolling", 0, 6),
+    "6_months": ("rolling", 0, 6),
     "last-6-months": ("rolling", 0, 6),
     "12-bulan": ("rolling", 0, 12),
+    "12_months": ("rolling", 0, 12),
     "last-12-months": ("rolling", 0, 12),
 }
 
@@ -218,7 +224,7 @@ def resolve_period(name: str | None, *, today: date) -> Period:
         return Period(name=kunci, start=awal, end=akhir, kind="month", span_days=0, span_months=1)
 
     if jenis == "year":
-        tahun = today.year - 1 if kunci in {"tahun-lalu", "last-year"} else today.year
+        tahun = today.year - 1 if kunci in {"tahun-lalu", "last-year", "last_year"} else today.year
         return Period(
             name=kunci,
             start=date(tahun, 1, 1),

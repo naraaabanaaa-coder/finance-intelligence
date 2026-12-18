@@ -114,9 +114,11 @@ def test_alias_inggris_berfungsi() -> None:
         ("last-3-months", "3-bulan"),
         ("yesterday", "kemarin"),
         ("last-month", "bulan-lalu"),
-        ("last-year", "tahun-lalu"),
+        ("last_year", "tahun-lalu"),
         ("this-week", "minggu-ini"),
         ("year-to-date", "tahun-ini"),
+        ("3_months", "3-bulan"),
+        ("12_months", "12-bulan"),
     ]
 
     for nama_inggris, nama_indonesia in pasangan:

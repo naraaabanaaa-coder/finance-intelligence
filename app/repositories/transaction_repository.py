@@ -11,7 +11,7 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Transaction
+from app.models import Transaction, TransactionStatus
 
 
 def _batas_tanggal(tanggal: date, akhir_hari: bool) -> datetime:
@@ -109,6 +109,38 @@ def count_transactions(
         )
 
     return session.scalar(stmt) or 0
+
+
+def list_saved_transactions(
+    session: Session,
+    *,
+    user_id: str,
+    tanggal_dari: date | None = None,
+    tanggal_sampai: date | None = None,
+    account_id: str | None = None,
+) -> list[Transaction]:
+    """Daftar transaksi **tersimpan** milik pengguna dalam rentang tanggal.
+
+    Hanya berstatus ``saved`` yang dikembalikan. Transaksi yang masih draft
+    atau menunggu konfirmasi tidak boleh memengaruhi angka dashboard.
+
+    Dipakai oleh dashboard dan analisis supaya angka yang dihitung selalu
+    berasal dari transaksi yang benar-benar sudah disimpan pengguna.
+    """
+    stmt = select(Transaction).where(
+        Transaction.user_id == user_id,
+        Transaction.status == TransactionStatus.SAVED,
+    )
+
+    if tanggal_dari is not None:
+        stmt = stmt.where(Transaction.occurred_at >= _batas_tanggal(tanggal_dari, False))
+    if tanggal_sampai is not None:
+        stmt = stmt.where(Transaction.occurred_at <= _batas_tanggal(tanggal_sampai, True))
+    if account_id is not None:
+        stmt = stmt.where(Transaction.account_id == account_id)
+
+    stmt = stmt.order_by(Transaction.occurred_at.asc(), Transaction.id.asc())
+    return list(session.scalars(stmt))
 
 
 def get_transaction(session: Session, *, user_id: str, transaction_id: str) -> Transaction | None:

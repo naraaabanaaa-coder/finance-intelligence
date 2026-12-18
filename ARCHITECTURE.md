@@ -803,6 +803,15 @@ Kalau data tidak cukup, jawabannya jujur:
 }
 ```
 
+Catatan implementasi (Tahap 8):
+
+- `total_balance_minor` adalah **saldo seluruh akun** pengguna (saldo awal + semua transaksi tersimpan), bukan hanya saldo periode ini. Jadi angkanya tidak berubah setiap kali pengguna berganti periode.
+- Parameter periode: `?period=bulan-ini` (alias: `this_month`, `last_month`, `3_months`, `7_hari`, dan lain-lain) **atau** `?from=YYYY-MM-DD&to=YYYY-MM-DD`. Kalau hanya salah satu dari `from`/`to` diisi, permintaan ditolak.
+- `GET /dashboard/by-category` menerima `?type=income|expense` (default `expense`) dan mengembalikan `total_minor` + `items` (terbesar ke terkecil) dengan `share_percent`.
+- `GET /dashboard/trend` menerima `?granularity=day|week|month`. Kalau tidak diisi, dipilih otomatis: harian sampai 60 hari, mingguan sampai 365 hari, bulanan di atas itu. Titik tanpa transaksi tetap dikirim dengan angka nol supaya grafiknya tidak bolong.
+- Semua angka dihitung oleh mesin perhitungan Tahap 7. Lapisan API tidak punya rumus sendiri. `calculated_by: "app"` menandai bahwa angka berasal dari kode, bukan AI.
+- Di Tahap 8, `narrative.available` selalu `false`. Yang mengisinya adalah Tahap 9.
+
 ### 6.8 Analisis pengeluaran
 
 | Method | Alamat | Fungsi |

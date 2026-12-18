@@ -419,7 +419,9 @@ mypy
 
 ---
 
-## Tahap 8 — Endpoint dashboard ⬜
+## Tahap 8 — Endpoint dashboard ✅
+
+**Status:** Selesai — commit (lihat riwayat git) "Tahap 8: endpoint dashboard"
 
 **Tujuan:** Aplikasi bisa menampilkan ringkasan keuangan: pemasukan, pengeluaran, arus kas bersih, saldo, dan rincian kategori.
 
@@ -430,24 +432,36 @@ mypy
 - Struktur jawaban sudah menyediakan tempat untuk ringkasan naratif AI (diisi di Tahap 9).
 - `tests/test_dashboard.py`.
 
-**File terpengaruh:** `app/api/v1/dashboard.py`, `app/services/dashboard_service.py`, `app/schemas/dashboard.py`, `tests/test_dashboard.py`
+**File terpengaruh:** `app/api/v1/dashboard.py`, `app/services/dashboard_service.py`, `app/schemas/dashboard.py`, `app/repositories/transaction_repository.py`, `app/services/periods.py`, `app/api/v1/__init__.py`, `tests/test_dashboard.py`, `tests/test_periods.py`
 
 **Perintah yang dijalankan:**
 ```bash
 pytest tests/test_dashboard.py -v
+pytest
 ruff check .
+ruff format --check .
+mypy
 ```
 
 **Hasil yang diharapkan:** Endpoint dashboard mengembalikan angka yang benar dan jujur soal keterbatasan data.
 
+**Catatan implementasi:**
+- `total_balance_minor` = saldo **seluruh akun** pengguna (saldo awal + semua transaksi tersimpan), bukan hanya periode ini — pilihan pengguna, supaya angkanya tidak berubah tiap ganti periode.
+- Parameter periode: `?period=bulan-ini` (alias `this_month`, `last_month`, `3_months`, ...) atau `?from=...&to=...`. `from` tanpa `to` ditolak.
+- `by-category` menerima `?type=income|expense` (default `expense`) dan mengurutkan dari terbesar.
+- `trend` menerima `?granularity=day|week|month`; tanpa itu dipilih otomatis (harian ≤60 hari, mingguan ≤365 hari, bulunan di atasnya). Titik tanpa transaksi tetap dikirim dengan nol supaya grafik tidak bolong.
+- `narrative.available` selalu `false` di tahap ini — **tidak ada panggilan AI sama sekali**. `calculated_by: "app"` menandai angka dihitung kode.
+- `app/repositories/transaction_repository.py` dapat fungsi `list_saved_transactions()` yang hanya mengambil transaksi berstatus `saved`.
+- `app/services/periods.py` dapat alias bergaris bawah (`this_month`, `last_month`, `3_months`, `last_year`) supaya cocok dengan contoh ARCHITECTURE.md bagian 6.7.
+
 **Kriteria terima:**
-- [ ] Angka dashboard sama persis dengan hasil mesin perhitungan Tahap 7 (diuji dengan data contoh)
-- [ ] Hanya transaksi berstatus `saved` yang dihitung
-- [ ] Periode tanpa data mengembalikan nol dengan penjelasan, bukan error
-- [ ] Perbandingan periode mengembalikan `available: false` bila tidak ada data pembanding
-- [ ] `GET /dashboard/trend` mengembalikan deret waktu yang bisa langsung digambar
-- [ ] Tidak ada panggilan AI di tahap ini
-- [ ] Tes lulus
+- [x] Angka dashboard sama persis dengan hasil mesin perhitungan Tahap 7 (diuji dengan data contoh)
+- [x] Hanya transaksi berstatus `saved` yang dihitung
+- [x] Periode tanpa data mengembalikan nol dengan penjelasan, bukan error
+- [x] Perbandingan periode mengembalikan `available: false` bila tidak ada data pembanding
+- [x] `GET /dashboard/trend` mengembalikan deret waktu yang bisa langsung digambar
+- [x] Tidak ada panggilan AI di tahap ini
+- [x] Tes lulus
 
 **Pesan commit:** `Tahap 8: endpoint dashboard`
 
