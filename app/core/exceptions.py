@@ -78,8 +78,16 @@ async def http_exception_handler(request: Request, exc: Exception) -> JSONRespon
 
     # Detail yang kita kirim sendiri sudah berupa pesan siap tampil.
     # Detail bawaan framework (misalnya "Not Found") diganti pesan Indonesia.
+    #
+    # Pengecualian untuk 404: kalau pesannya milik kita sendiri (misalnya
+    # "Akun tidak ditemukan."), pesannya diteruskan supaya pengguna tahu apa
+    # yang sebenarnya tidak ditemukan. Pesan-pesan itu sengaja dibuat sama
+    # untuk "tidak ada" dan "milik orang lain", jadi tidak membocorkan data.
     if exc.status_code == status.HTTP_404_NOT_FOUND:
-        message = "Alamat yang diminta tidak ditemukan."
+        if isinstance(exc.detail, str) and exc.detail and exc.detail != "Not Found":
+            message = exc.detail
+        else:
+            message = "Alamat yang diminta tidak ditemukan."
     elif isinstance(exc.detail, str) and exc.detail:
         message = exc.detail
     else:

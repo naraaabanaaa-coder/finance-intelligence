@@ -76,6 +76,15 @@ class Transaction(Base, TimestampMixin):
             "occurred_at",
             "type",
         ),
+        # Idempotensi: satu kunci hanya boleh dipakai satu transaksi per pengguna.
+        # Nilai NULL (tanpa Idempotency-Key) tidak mengganggu, karena database
+        # menganggap NULL berbeda dari NULL.
+        Index(
+            "uq_transactions_user_id_idempotency_key",
+            "user_id",
+            "idempotency_key",
+            unique=True,
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("t"))
@@ -111,6 +120,13 @@ class Transaction(Base, TimestampMixin):
     # Kandidat mentah dari AI (JSON sebagai teks), untuk penelusuran.
     ai_extraction: Mapped[str | None] = mapped_column(Text, nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Kunci idempotensi dari header "Idempotency-Key". Dipakai supaya klik
+    # ganda tidak membuat dua transaksi. Kosong kalau permintaan tidak
+    # membawa kunci.
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Sidik jari (hash) isi permintaan saat kunci dibuat. Kalau kunci yang sama
+    # dipakai lagi dengan isi berbeda, backend menolak dengan 409.
+    idempotency_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="transactions")
     account: Mapped[Account] = relationship(back_populates="transactions")

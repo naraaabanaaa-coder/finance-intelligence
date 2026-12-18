@@ -1,7 +1,7 @@
 # =====================================================================
 # Dependensi backend Finance Intelligence AI
 # Versi dipatok persis seperti yang benar-benar terpasang dan teruji
-# pada Python 3.14.3 (Tahap 2, 2026-02-15; diperbarui Tahap 4).
+# pada Python 3.14.3 (Tahap 2, 2026-02-15; diperbarui Tahap 4 dan Tahap 6).
 #
 # Pasang dengan:  pip install -r requirements.txt
 # =====================================================================
@@ -22,6 +22,12 @@ alembic==1.20.1
 argon2-cffi==25.1.0     # hash kata sandi Argon2id
 pyjwt==2.15.1           # membuat & memeriksa JWT
 email-validator==2.4.0  # validasi alamat email (dipakai Pydantic)
+
+# --- Zona waktu ---
+# Data zona waktu IANA. Diperlukan supaya Python bisa mengubah waktu lokal
+# (WIB) menjadi UTC. Tanpa paket ini, zoneinfo tidak punya data zona waktu
+# di Windows.
+tzdata==2026.6
 
 # --- Pengujian ---
 pytest==9.2.0

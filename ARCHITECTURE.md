@@ -397,9 +397,11 @@ Kategori bawaan yang akan disiapkan (dapat diubah pada tahap implementasi):
 | `status` | VARCHAR(20), NOT NULL | `draft`, `needs_clarification`, `confirmed`, `saved` |
 | `ai_extraction` | JSON/TEXT, NULL | Kandidat mentah dari AI, disimpan untuk penelusuran |
 | `confirmed_at` | TIMESTAMP (UTC), NULL | Kapan pengguna menyetujui |
+| `idempotency_key` | VARCHAR(64), NULL | Nilai header `Idempotency-Key` (Tahap 6) |
+| `idempotency_fingerprint` | VARCHAR(64), NULL | Hash isi permintaan saat kunci dibuat (Tahap 6) |
 | `created_at` / `updated_at` | TIMESTAMP (UTC) | |
 
-Indeks: `user_id`, `(user_id, occurred_at)`, `(user_id, status)`, `(user_id, category_id)`, dan indeks pencarian duplikat `(user_id, amount_minor, occurred_at)`.
+Indeks: `user_id`, `(user_id, occurred_at)`, `(user_id, status)`, `(user_id, category_id)`, indeks pencarian duplikat `(user_id, amount_minor, occurred_at)`, dan indeks unik `(user_id, idempotency_key)`.
 
 **Mengapa `raw_input` disimpan:** kalau nanti ditemukan kesalahan ekstraksi, teks asli masih ada sehingga bisa diperbaiki tanpa meminta pengguna mengetik ulang. Ini juga bahan untuk memperbaiki prompt AI di masa depan.
 
@@ -531,7 +533,7 @@ Indeks: `jti` (unik), `user_id`, `(user_id, revoked_at)`.
 | Waktu | Format ISO 8601 dengan zona waktu, contoh `2025-03-14T19:30:00+07:00` |
 | Uang | Dikirim sebagai **bilangan bulat** `amount_minor` + `currency`. Tidak pernah sebagai teks berformat |
 | Paginasi | `?limit=50&offset=0`, jawaban memuat `total`, `limit`, `offset` |
-| Idempotensi | Endpoint penyimpanan menerima header `Idempotency-Key` supaya klik ganda tidak membuat dua transaksi |
+| Idempotensi | Endpoint penyimpanan menerima header `Idempotency-Key` supaya klik ganda tidak membuat dua transaksi. Kunci disimpan di `transactions.idempotency_key` beserta hash isinya (`idempotency_fingerprint`): kunci sama + isi sama → transaksi yang sama; kunci sama + isi berbeda → 409 |
 
 ### 6.2 Bentuk jawaban error (seragam)
 

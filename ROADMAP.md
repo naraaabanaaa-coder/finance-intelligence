@@ -314,7 +314,9 @@ ruff check .
 
 ---
 
-## Tahap 6 — Transaksi manual ⬜
+## Tahap 6 — Transaksi manual ✅
+
+**Status:** Selesai — commit (lihat riwayat git) "Tahap 6: transaksi manual dengan alur status"
 
 **Tujuan:** Bisa mencatat transaksi lewat formulir manual, dengan validasi dan status yang benar. Ini jalur paling dasar — jalur yang tetap bekerja walau AI mati.
 
@@ -327,27 +329,37 @@ ruff check .
 - Pencatatan ke `audit_log` saat transaksi diubah atau dihapus.
 - `tests/test_transactions.py`.
 
-**File terpengaruh:** `app/api/v1/transactions.py`, `app/services/transaction_service.py`, `app/repositories/transaction_repository.py`, `app/schemas/transaction.py`, `tests/test_transactions.py`
+**File terpengaruh:** `app/api/v1/transactions.py`, `app/services/transaction_service.py`, `app/repositories/transaction_repository.py`, `app/repositories/audit_log_repository.py`, `app/schemas/transaction.py`, `app/models/transaction.py`, `alembic/versions/0003_kolom_idempotensi_transaksi.py`, `app/api/v1/__init__.py`, `app/core/exceptions.py`, `tests/test_transactions.py`
 
 **Perintah yang dijalankan:**
 ```bash
 alembic upgrade head
 pytest tests/test_transactions.py -v
+pytest
 ruff check .
+ruff format --check .
+mypy
 ```
 
 **Hasil yang diharapkan:** Transaksi bisa disimpan, diubah, dihapus; statusnya benar di setiap langkah.
 
+**Catatan implementasi:**
+- Tanggal di masa depan ditolak kalau lebih dari 1 hari ke depan (toleransi sesuai ARCHITECTURE.md bagian 7.4, untuk beda jam perangkat).
+- `Idempotency-Key` disimpan pada tabel `transactions` (kolom `idempotency_key` + `idempotency_fingerprint`, indeks unik per pengguna) — ini sebabnya ada migrasi `0003`.
+- Kunci yang sama dengan isi sama → transaksi yang sama dikembalikan (tanpa membuat baru); kunci yang sama dengan isi berbeda → 409.
+- `POST /transactions/{id}/confirm` tanpa body → langsung `saved`; dengan `{"save": false}` → `confirmed` (sudah disetujui, belum dihitung).
+- `app/core/exceptions.py` sedikit diubah: pesan 404 milik backend sendiri (misal "Akun tidak ditemukan.") sekarang diteruskan ke pengguna, bukan diganti pesan umum. Pesan 404 untuk alamat yang tidak dikenal tetap pesan umum.
+
 **Kriteria terima:**
-- [ ] `POST /transactions` tanpa `confirm: true` menyimpan sebagai `draft`, **bukan** `saved`
-- [ ] Jumlah `0` atau negatif ditolak dengan pesan bahasa Indonesia
-- [ ] Jumlah di atas batas wajar ditolak
-- [ ] Tanggal di masa depan ditolak
-- [ ] Transaksi dengan kategori milik pengguna lain ditolak
-- [ ] Dua permintaan dengan `Idempotency-Key` sama hanya membuat satu transaksi
-- [ ] Filter (tanggal, jenis, kategori, akun, status) dan paginasi bekerja benar
-- [ ] Setiap perubahan tercatat di `audit_log`
-- [ ] Tes lulus
+- [x] `POST /transactions` tanpa `confirm: true` menyimpan sebagai `draft`, **bukan** `saved`
+- [x] Jumlah `0` atau negatif ditolak dengan pesan bahasa Indonesia
+- [x] Jumlah di atas batas wajar ditolak
+- [x] Tanggal di masa depan ditolak
+- [x] Transaksi dengan kategori milik pengguna lain ditolak
+- [x] Dua permintaan dengan `Idempotency-Key` sama hanya membuat satu transaksi
+- [x] Filter (tanggal, jenis, kategori, akun, status) dan paginasi bekerja benar
+- [x] Setiap perubahan tercatat di `audit_log`
+- [x] Tes lulus
 
 **Pesan commit:** `Tahap 6: transaksi manual dengan alur status`
 
