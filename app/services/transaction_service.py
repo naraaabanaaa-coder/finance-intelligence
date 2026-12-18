@@ -29,10 +29,12 @@ from app.repositories import (
     category_repository,
     transaction_repository,
 )
+from app.services import money_parser
 
 # Batas wajar jumlah transaksi: 1 triliun rupiah (satuan terkecil = 1).
 # Sesuai ARCHITECTURE.md bagian 7.4. Di atas ini kemungkinan besar salah ketik.
-BATAS_JUMLAH_MAKSIMAL = 1_000_000_000_000
+# Nilainya diambil dari money_parser supaya ada satu sumber kebenaran.
+BATAS_JUMLAH_MAKSIMAL = money_parser.BATAS_JUMLAH_MAKSIMAL
 
 # Toleransi tanggal di masa depan. Sesuai ARCHITECTURE.md bagian 7.4, transaksi
 # tidak boleh lebih dari 1 hari di masa depan (toleransi beda jam perangkat dan

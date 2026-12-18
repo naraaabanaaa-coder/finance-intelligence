@@ -365,7 +365,9 @@ mypy
 
 ---
 
-## Tahap 7 — Mesin perhitungan deterministik ⬜
+## Tahap 7 — Mesin perhitungan deterministik ✅
+
+**Status:** Selesai — commit (lihat riwayat git) "Tahap 7: mesin perhitungan uang deterministik"
 
 **Tujuan:** Membuat satu tempat terpercaya untuk semua perhitungan uang. Semua fitur lain (dashboard, analisis, prediksi, validasi AI) mengambil angka dari sini.
 
@@ -379,27 +381,39 @@ mypy
 - Penanganan pembagian nol dan periode kosong.
 - **Tes paling lengkap di seluruh proyek** — cakupan 100% untuk modul ini.
 
-**File terpengaruh:** `app/services/money_parser.py`, `app/services/calculator.py`, `app/services/periods.py`, `tests/test_money_parser.py`, `tests/test_calculator.py`
+**File terpengaruh:** `app/services/money_parser.py`, `app/services/calculator.py`, `app/services/periods.py`, `tests/test_money_parser.py`, `tests/test_calculator.py`, `tests/test_periods.py`, `app/services/transaction_service.py`
 
 **Perintah yang dijalankan:**
 ```bash
-pytest tests/test_money_parser.py tests/test_calculator.py -v
-pytest --cov=app.services --cov-report=term-missing
+pytest tests/test_money_parser.py tests/test_calculator.py tests/test_periods.py -v
+pytest --cov=app.services.money_parser --cov=app.services.calculator --cov=app.services.periods --cov-report=term-missing --cov-fail-under=100
+pytest
 ruff check .
-mypy app
+ruff format --check .
+mypy
 ```
 
 **Hasil yang diharapkan:** Seluruh perhitungan uang terbukti benar oleh tes, termasuk kasus sulit.
 
+**Catatan implementasi:**
+- `money_parser.parse_amount(teks) -> Decimal`; masukan yang tidak dimengerti DITOLAK (tidak pernah ditebak).
+- Pemisah angka gaya Indonesia: `"50.000"` / `"50,000"` = 50000, `"1,5"` = desimal, `"5.000.000,50"` = 5000000.50.
+- Kata angka yang didukung sampai "juta" (pilihan pengguna): satuan 1–10, "sebelas", "dua belas", "puluh", "ratus", "seribu", "juta" — termasuk gabungan seperti "dua juta lima ratus ribu".
+- Pembulatan ke satuan terkecil memakai `ROUND_HALF_EVEN` (pilihan pengguna): `"5000000,50"` → `5000000`, sama dengan contoh ARCHITECTURE.md bagian 9.2.
+- `calculator` tidak bergantung database: masukannya `AmountRow` (data ringan), jadi bisa diuji penuh sebagai unit.
+- Pembagian dengan nol menghasilkan `None` (makna "data belum cukup"), bukan error. Periode tanpa data menghasilkan nol yang jujur.
+- `periods` menerima `today` secara terbuka, jadi tesnya tidak bergantung waktu nyata. Alias Indonesia & Inggris sama-sama berlaku ("bulan-ini" / "this-month").
+- Batas wajar 1 triliun kini punya satu sumber kebenaran: `money_parser.BATAS_JUMLAH_MAKSIMAL` (dipakai juga oleh `transaction_service`).
+
 **Kriteria terima:**
-- [ ] Semua masukan di tabel parser (bagian 9.2 arsitektur) punya tes, benar dan salah
-- [ ] `"5rb"`, `"50rb"`, `"5jt"`, `"1,5 juta"`, `"50.000"`, `"Rp 25.000"` diuraikan dengan benar
-- [ ] Masukan tidak sah (`"abc"`, `""`, `"0"`, `"-5000"`) ditolak dengan pesan jelas, bukan menghasilkan angka
-- [ ] Penjumlahan 10.000 transaksi tidak menghasilkan galat pembulatan
-- [ ] Tidak ada satu pun penggunaan `float` untuk uang (diperiksa lewat pencarian kode)
-- [ ] Pembagian nol dan periode tanpa data tidak menghasilkan error
-- [ ] Cakupan tes modul perhitungan **100%**
-- [ ] `mypy app` lulus
+- [x] Semua masukan di tabel parser (bagian 9.2 arsitektur) punya tes, benar dan salah
+- [x] `"5rb"`, `"50rb"`, `"5jt"`, `"1,5 juta"`, `"50.000"`, `"Rp 25.000"` diuraikan dengan benar
+- [x] Masukan tidak sah (`"abc"`, `""`, `"0"`, `"-5000"`) ditolak dengan pesan jelas, bukan menghasilkan angka
+- [x] Penjumlahan 10.000 transaksi tidak menghasilkan galat pembulatan
+- [x] Tidak ada satu pun penggunaan `float` untuk uang (diperiksa lewat pencarian kode)
+- [x] Pembagian nol dan periode tanpa data tidak menghasilkan error
+- [x] Cakupan tes modul perhitungan **100%**
+- [x] `mypy app` lulus
 
 **Pesan commit:** `Tahap 7: mesin perhitungan uang deterministik`
 
