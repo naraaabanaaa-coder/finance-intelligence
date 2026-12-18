@@ -1,0 +1,89 @@
+"""Bentuk data untuk akun (wadah uang)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class AccountType(StrEnum):
+    """Jenis wadah uang."""
+
+    CASH = "cash"
+    BANK = "bank"
+    EWALLET = "ewallet"
+    CREDIT_CARD = "credit_card"
+    OTHER = "other"
+
+
+# Label dalam bahasa Indonesia. Ditaruh di luar kelas enum dengan sengaja:
+# sejak Python 3.13, dict di dalam body enum dianggap sebagai namespace anggota
+# baru, bukan nilai biasa.
+ACCOUNT_TYPE_LABELS_ID = {
+    AccountType.CASH: "Uang Tunai",
+    AccountType.BANK: "Rekening Bank",
+    AccountType.EWALLET: "Dompet Digital",
+    AccountType.CREDIT_CARD: "Kartu Kredit",
+    AccountType.OTHER: "Lain-lain",
+}
+
+# Daftar semua jenis akun. Ditaruh di luar kelas enum dengan sengaja:
+# sejak Python 3.11, tuple di dalam body enum dianggap sebagai argumen untuk
+# membuat nilai, bukan daftar biasa.
+ACCOUNT_TYPE_ALL = (
+    AccountType.CASH,
+    AccountType.BANK,
+    AccountType.EWALLET,
+    AccountType.CREDIT_CARD,
+    AccountType.OTHER,
+)
+
+
+class AccountCreate(BaseModel):
+    """Data saat membuat akun baru."""
+
+    name: str = Field(min_length=1, max_length=100, description="Contoh: Dompet, BCA, OVO")
+    type: AccountType = Field(default=AccountType.CASH, description="Jenis wadah uang")
+    currency: str = Field(default="IDR", min_length=3, max_length=3, description="Kode mata uang")
+    # Saldo awal saat akun dibuat, dalam satuan terkecil mata uang.
+    # Boleh negatif untuk kartu kredit (artinya utang).
+    opening_balance_minor: int = Field(default=0, description="Saldo awal, satuan terkecil")
+
+
+class AccountUpdate(BaseModel):
+    """Data saat mengubah akun. Semua kolom opsional."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    type: AccountType | None = None
+    opening_balance_minor: int | None = None
+
+
+class AccountResponse(BaseModel):
+    """Data akun yang dikirim ke aplikasi.
+
+    Perhatikan ``balance_minor``: ini **dihitung** oleh backend dari saldo awal
+    ditambah transaksi tersimpan. Aplikasi TIDAK boleh menghitungnya sendiri.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    type: str
+    type_label: str = Field(description="Jenis akun dalam bahasa Indonesia")
+    currency: str
+    opening_balance_minor: int
+    balance_minor: int = Field(description="Saldo saat ini, dihitung backend")
+    is_archived: bool
+    created_at: datetime
+
+
+class AccountListResponse(BaseModel):
+    """Daftar akun dengan informasi paginasi."""
+
+    items: list[AccountResponse]
+    total: int
+    limit: int
+    offset: int

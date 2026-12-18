@@ -23,6 +23,7 @@ from app.core.security import (
 )
 from app.models import User
 from app.repositories import user_repository
+from app.services import category_service
 
 
 class AuthError(Exception):
@@ -90,6 +91,11 @@ def register_user(
         display_name=display_name,
         timezone=timezone,
     )
+
+    # Pengguna baru langsung mendapat kategori bawaan bahasa Indonesia, supaya
+    # dia tidak perlu membuat kategori dari nol sebelum bisa mencatat transaksi.
+    category_service.seed_default_categories(session, user_id=user.id)
+
     return user
 
 

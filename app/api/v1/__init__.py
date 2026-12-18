@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1 import auth, health
+from app.api.v1 import accounts, auth, categories, health
 
 api_router = APIRouter()
 api_router.include_router(health.router, tags=["kesehatan"])
 api_router.include_router(auth.router)
+api_router.include_router(accounts.router)
+api_router.include_router(categories.router)

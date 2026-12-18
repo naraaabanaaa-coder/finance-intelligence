@@ -186,7 +186,9 @@ curl http://127.0.0.1:8000/health
 
 ---
 
-## Tahap 3 — Database & migrasi awal ⬜
+## Tahap 3 — Database & migrasi awal ✅
+
+**Status:** Selesai — commit `737b2a0` "Tahap 3: skema database dan migrasi awal"
 
 **Tujuan:** Mewujudkan skema database yang sudah dirancang, dengan cara perubahan skema yang terkendali (migrasi).
 
@@ -214,14 +216,14 @@ pytest
 > **Catatan:** jumlah tabel di atas (8) berlaku untuk Tahap 3. Pada Tahap 4 ditambah satu tabel lagi, `refresh_tokens`, lewat migrasi `0002`. Sekarang totalnya 9 tabel.
 
 **Kriteria terima:**
-- [ ] `alembic upgrade head` membuat seluruh tabel sesuai rancangan
-- [ ] `alembic downgrade -1` lalu `upgrade head` berjalan tanpa error (migrasi bisa dibatalkan)
-- [ ] `amount_minor` bertipe bilangan bulat, **bukan** pecahan
-- [ ] Seluruh kunci asing dan indeks dari bagian 5.3 arsitektur ada
-- [ ] Tidak ada kolom saldo tersimpan di `accounts` (saldo dihitung)
-- [ ] `data/*.db` tidak masuk git
-- [ ] Kategori bawaan bahasa Indonesia bisa dimuat
-- [ ] Tes lulus
+- [x] `alembic upgrade head` membuat seluruh tabel sesuai rancangan
+- [x] `alembic downgrade -1` lalu `upgrade head` berjalan tanpa error (migrasi bisa dibatalkan)
+- [x] `amount_minor` bertipe bilangan bulat, **bukan** pecahan
+- [x] Seluruh kunci asing dan indeks dari bagian 5.3 arsitektur ada
+- [x] Tidak ada kolom saldo tersimpan di `accounts` (saldo dihitung)
+- [x] `data/*.db` tidak masuk git
+- [x] Kategori bawaan bahasa Indonesia bisa dimuat
+- [x] Tes lulus
 
 **Pesan commit:** `Tahap 3: skema database dan migrasi awal`
 
@@ -276,7 +278,9 @@ mypy app
 
 ---
 
-## Tahap 5 — Akun & kategori ⬜
+## Tahap 5 — Akun & kategori ✅
+
+**Status:** Selesai — commit (lihat riwayat git) "Tahap 5: akun dan kategori"
 
 **Tujuan:** Pengguna punya wadah uang (dompet, rekening) dan kategori pemasukan/pengeluaran — dua hal yang wajib ada sebelum transaksi bisa dicatat.
 
@@ -299,12 +303,12 @@ ruff check .
 **Hasil yang diharapkan:** Pengguna baru otomatis punya kategori bawaan dan bisa membuat akun pertamanya.
 
 **Kriteria terima:**
-- [ ] Pengguna baru mendapat kategori bawaan bahasa Indonesia
-- [ ] Nama akun ganda dalam satu pengguna ditolak dengan pesan jelas
-- [ ] Akun yang diarsipkan tidak muncul di daftar aktif, tetapi transaksinya tetap ada
-- [ ] Pengguna A tidak bisa membaca, mengubah, atau mengarsipkan akun/kategori pengguna B
-- [ ] Kategori bawaan tidak bisa dihapus (hanya bisa diarsipkan)
-- [ ] Tes lulus
+- [x] Pengguna baru mendapat kategori bawaan bahasa Indonesia
+- [x] Nama akun ganda dalam satu pengguna ditolak dengan pesan jelas
+- [x] Akun yang diarsipkan tidak muncul di daftar aktif, tetapi transaksinya tetap ada
+- [x] Pengguna A tidak bisa membaca, mengubah, atau mengarsipkan akun/kategori pengguna B
+- [x] Kategori bawaan tidak bisa dihapus (hanya bisa diarsipkan)
+- [x] Tes lulus
 
 **Pesan commit:** `Tahap 5: akun dan kategori`
 
