@@ -40,7 +40,7 @@ Setiap tahap dirancang supaya:
 | 6 | Transaksi manual | ✅ Selesai | `878cda8` |
 | 7 | Mesin perhitungan deterministik | ✅ Selesai | `7e57529` |
 | 8 | Endpoint dashboard | ✅ Selesai | `c487ecc` |
-| 9 | Lapisan AI ekstraksi | ✅ Selesai | lihat riwayat git |
+| 9 | Lapisan AI ekstraksi | ✅ Selesai | `f953d3c` |
 | 10 | Klarifikasi, konfirmasi, duplikat | ⬜ Belum | — |
 | 11 | Suara ke teks (STT lokal) | ⬜ Belum | — |
 | 12 | Kerangka aplikasi Flutter | ⬜ Belum | — |
