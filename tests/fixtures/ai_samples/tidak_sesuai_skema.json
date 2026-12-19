@@ -1,0 +1,19 @@
+{
+  "_catatan": "Contoh keluaran Gemini yang tidak sesuai skema: confidence berisi teks, bukan angka. Harus ditolak.",
+  "_teks": "beli bakso 5000",
+  "respons": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "text": "{\"is_transaction\": true, \"type\": \"expense\", \"amount_text\": \"5000\", \"confidence\": \"sangat yakin\"}"
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP"
+      }
+    ]
+  }
+}

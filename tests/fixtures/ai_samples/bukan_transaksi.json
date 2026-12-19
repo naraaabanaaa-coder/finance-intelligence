@@ -1,0 +1,19 @@
+{
+  "_catatan": "Contoh keluaran Gemini ketika teks user bukan transaksi sama sekali.",
+  "_teks": "cuaca hari ini bagaimana",
+  "respons": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "text": "{\"is_transaction\": false}"
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP"
+      }
+    ]
+  }
+}

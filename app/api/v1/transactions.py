@@ -13,24 +13,33 @@ Hanya ``saved`` yang dihitung di dashboard, analisis, dan prediksi. Karena itu
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response, status
 
 from app.api.deps import CurrentUser, SessionDep
+from app.core.config import get_settings
 from app.models import Transaction
 from app.schemas.transaction import (
+    PARSE_STATUS_LABELS_ID,
     TRANSACTION_STATUS_LABELS_ID,
     TRANSACTION_TYPE_LABELS_ID,
+    ClarificationQuestionSchema,
+    ParsedCandidateSchema,
+    ParsedCategorySchema,
     TransactionConfirm,
     TransactionCreate,
     TransactionListResponse,
+    TransactionParseRequest,
+    TransactionParseResponse,
     TransactionRef,
     TransactionResponse,
     TransactionUpdate,
 )
-from app.services import transaction_service
+from app.services import extraction_service, transaction_service
+from app.services.extraction_service import ExtractionError
 from app.services.transaction_service import TransactionError
 
 router = APIRouter(prefix="/transactions", tags=["transaksi"])
@@ -75,6 +84,124 @@ def _to_response(transaksi: Transaction) -> TransactionResponse:
         created_at=transaksi.created_at,
         updated_at=transaksi.updated_at,
     )
+
+
+@router.post(
+    "/parse",
+    response_model=TransactionParseResponse,
+    summary="Ubah teks bebas menjadi kandidat transaksi",
+)
+def parse_transaction(
+    payload: TransactionParseRequest,
+    current_user: CurrentUser,
+    session: SessionDep,
+) -> TransactionParseResponse:
+    """Ubah kalimat bebas menjadi kandidat transaksi yang sudah divalidasi.
+
+    Endpoint ini **tidak menyimpan apa pun** ke database. Yang dikembalikan
+    cuma kandidat untuk dikonfirmasi pengguna.
+
+    Kalau AI tidak tersedia (kunci belum diisi, jaringan bermasalah, kuota
+    habis), endpoint menjawab dengan kode ``AI_UNAVAILABLE`` dan menawarkan
+    input manual. Batas permintaan harian juga ditegakkan di sini.
+    """
+    settings = get_settings()
+    teks = payload.text.strip()
+
+    if not teks:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Teks transaksi tidak boleh kosong.",
+        )
+    if len(teks) > settings.llm_max_text_length:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Teks terlalu panjang. Maksimal {settings.llm_max_text_length} karakter.",
+        )
+
+    hari_ini = _tanggal_pengguna(current_user.timezone)
+
+    # Batas harian diperiksa lebih dulu: kalau sudah habis, AI tidak dipanggil
+    # sama sekali.
+    try:
+        extraction_service.periksa_batas_harian(
+            session,
+            user_id=current_user.id,
+            timezone=current_user.timezone,
+            today=hari_ini,
+        )
+    except ExtractionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    if not settings.gemini_api_key.strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Fitur AI belum diaktifkan. Mohon isi GEMINI_API_KEY di konfigurasi aplikasi, "
+                "sementara transaksi bisa dicatat lewat input manual."
+            ),
+        )
+
+    # Permintaan yang gagal pun harus terhitung dalam batas harian, jadi
+    # pemakaian dicatat lebih dulu, lalu disimpan.
+    extraction_service.catat_permintaan_ai(session, user_id=current_user.id)
+    session.commit()
+
+    try:
+        hasil = extraction_service.parse_text(
+            session,
+            user_id=current_user.id,
+            text=teks,
+            timezone=current_user.timezone,
+            today=hari_ini,
+            pemeriksa_batas=False,
+        )
+    except ExtractionError as exc:
+        session.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    kandidat = hasil.candidate
+    return TransactionParseResponse(
+        status=hasil.status,
+        status_label=PARSE_STATUS_LABELS_ID.get(hasil.status, hasil.status),
+        message=hasil.message,
+        candidate=(
+            ParsedCandidateSchema(
+                type=kandidat.type,
+                type_label=kandidat.type_label or None,
+                amount_minor=kandidat.amount_minor,
+                amount_text=kandidat.amount_text,
+                currency=kandidat.currency,
+                category=(
+                    ParsedCategorySchema(id=kandidat.category_id, name=kandidat.category_name or "")
+                    if kandidat.category_id is not None
+                    else None
+                ),
+                occurred_at=kandidat.occurred_at,
+                timezone=current_user.timezone,
+                merchant=kandidat.merchant,
+                description=kandidat.description,
+                confidence=kandidat.confidence,
+            )
+            if kandidat is not None
+            else None
+        ),
+        questions=[
+            ClarificationQuestionSchema(field=pertanyaan.field, question=pertanyaan.question)
+            for pertanyaan in hasil.questions
+        ],
+        raw_ai=hasil.raw_ai,
+        extracted_at=datetime.now(UTC),
+    )
+
+
+def _tanggal_pengguna(timezone: str) -> date:
+    """Tanggal hari ini di zona waktu pengguna."""
+    try:
+        zona = ZoneInfo(timezone)
+    except (ZoneInfoNotFoundError, ValueError, KeyError):
+        zona = ZoneInfo("Asia/Jakarta")
+    return datetime.now(zona).date()
 
 
 @router.post(

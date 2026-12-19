@@ -57,8 +57,14 @@ class Settings(BaseSettings):
     # Hanya untuk ekstraksi teks dan ringkasan. Tidak untuk menghitung uang.
     # Kosong berarti fitur AI dimatikan; aplikasi tetap berjalan dengan input manual.
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.0-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     llm_max_requests_per_day: int = Field(default=200, ge=0)
+    # Batas waktu satu panggilan AI, dalam detik. Pendek supaya aplikasi
+    # tidak menggantung saat jaringan lambat.
+    llm_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+    # Panjang maksimum teks yang boleh dikirim ke AI. Mencegah prompt injecting
+    # yang sangat panjang dan menghemat biaya.
+    llm_max_text_length: int = Field(default=500, ge=10, le=4000)
 
     # --- Speech-to-text ---
     stt_provider: str = "local"

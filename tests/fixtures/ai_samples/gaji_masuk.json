@@ -1,0 +1,19 @@
+{
+  "_catatan": "Contoh keluaran Gemini untuk teks 'gaji masuk 5 juta'. Jumlah dikembalikan sebagai TEKS, bukan angka.",
+  "_teks": "gaji masuk 5 juta",
+  "respons": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "text": "{\"is_transaction\": true, \"type\": \"income\", \"amount_text\": \"5 juta\", \"currency\": \"IDR\", \"category_guess\": \"Gaji\", \"date_text\": null, \"merchant\": null, \"description\": \"gaji masuk\", \"confidence\": 0.97}"
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP"
+      }
+    ]
+  }
+}

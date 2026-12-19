@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -147,3 +148,83 @@ class TransactionListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+# ---------------------------------------------------------------------------
+# Ekstraksi teks dengan AI (Tahap 9)
+# ---------------------------------------------------------------------------
+
+# Label status hasil ekstraksi, untuk ditampilkan ke pengguna.
+PARSE_STATUS_LABELS_ID: dict[str, str] = {
+    "ready": "Siap dikonfirmasi",
+    "needs_clarification": "Perlu ditanyakan",
+    "not_a_transaction": "Bukan transaksi",
+}
+
+
+class TransactionParseRequest(BaseModel):
+    """Teks bebas dari pengguna untuk di-ekstraksi jadi kandidat transaksi."""
+
+    text: str = Field(
+        min_length=1,
+        max_length=2000,
+        description="Kalimat bebas, misalnya 'beli bakso 5000' atau 'gaji masuk 5 juta'",
+    )
+
+
+class ClarificationQuestionSchema(BaseModel):
+    """Satu pertanyaan klarifikasi yang harus dijawab pengguna."""
+
+    field: str = Field(description="Bidang yang perlu dikonfirmasi")
+    question: str = Field(description="Pertanyaan untuk pengguna, dalam bahasa Indonesia")
+
+
+class ParsedCategorySchema(BaseModel):
+    """Kategori hasil pencocokan (dari daftar kategori milik pengguna)."""
+
+    id: str
+    name: str
+
+
+class ParsedCandidateSchema(BaseModel):
+    """Kandidat transaksi yang sudah divalidasi kode.
+
+    Semua angka di sini berasal dari parser kode, bukan dari keluaran AI.
+    """
+
+    type: str | None = Field(default=None, description="income atau expense")
+    type_label: str | None = Field(
+        default=None, description="Jenis transaksi dalam bahasa Indonesia"
+    )
+    amount_minor: int | None = Field(
+        default=None, description="Jumlah rupiah penuh, hasil parser kode"
+    )
+    amount_text: str | None = Field(default=None, description="Jumlah seperti yang ditulis AI")
+    currency: str = "IDR"
+    category: ParsedCategorySchema | None = None
+    occurred_at: datetime | None = Field(default=None, description="Tanggal hasil uraian kode")
+    timezone: str = Field(default="Asia/Jakarta", description="Zona waktu tanggal di atas")
+    merchant: str | None = None
+    description: str | None = None
+    confidence: float | None = Field(
+        default=None, description="Keyakinan model; hanya untuk mengurutkan pertanyaan"
+    )
+
+
+class TransactionParseResponse(BaseModel):
+    """Jawaban endpoint parse.
+
+    Endpoint ini **tidak** menyimpan apa pun ke database. Hasilnya cuma
+    kandidat yang harus dikonfirmasi pengguna.
+    """
+
+    status: str = Field(description="ready, needs_clarification, atau not_a_transaction")
+    status_label: str = Field(description="Status dalam bahasa Indonesia")
+    message: str | None = None
+    candidate: ParsedCandidateSchema | None = None
+    questions: list[ClarificationQuestionSchema] = Field(default_factory=list)
+    raw_ai: dict[str, Any] = Field(
+        default_factory=dict, description="Kandidat mentah dari AI, untuk penelusuran"
+    )
+    calculated_by: str = Field(default="app", description="Siapa yang menghitung dan memvalidasi")
+    extracted_at: datetime

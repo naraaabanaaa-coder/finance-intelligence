@@ -1,0 +1,24 @@
+{
+  "_catatan": "Contoh keluaran Gemini untuk teks 'beli bakso 5000'. Disimpan sebagai fixture supaya tes tidak memanggil AI sungguhan.",
+  "_teks": "beli bakso 5000",
+  "respons": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "text": "{\"is_transaction\": true, \"type\": \"expense\", \"amount_text\": \"5000\", \"currency\": \"IDR\", \"category_guess\": \"Makanan & Minuman\", \"date_text\": null, \"merchant\": \"bakso\", \"description\": \"beli bakso\", \"confidence\": 0.94}"
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP"
+      }
+    ],
+    "usageMetadata": {
+      "promptTokenCount": 120,
+      "candidatesTokenCount": 40,
+      "totalTokenCount": 160
+    }
+  }
+}

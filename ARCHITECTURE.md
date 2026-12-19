@@ -1075,11 +1075,34 @@ Kalau ringkasan gagal dibuat, dashboard tetap tampil tanpa ringkasan. **Angka ti
 
 ### 7.8 Pilihan model & penyedia
 
-Model AI yang direncanakan: **Gemini** (nilai di `.env.example` saat ini: `gemini-2.0-flash`).
+Model AI yang dipakai: **Gemini**, dengan id model yang dipatok di
+`GEMINI_MODEL` (nilai bawaan sekarang: `gemini-3.5-flash-lite`).
 
-> ⚠️ **Perlu diverifikasi:** nama model, kuota gratis, batas kecepatan, dan harga Gemini **belum diverifikasi** pada tahap ini. Angka apa pun soal kuota atau harga tidak boleh ditulis sebagai fakta sampai diperiksa langsung di dokumentasi resmi penyedia saat tahap implementasi (Tahap 9). Kalau kuota gratis ternyata tidak mencukupi, alternatifnya: model lebih kecil, STT lokal saja, atau AI hanya untuk ringkasan.
+Hasil pemeriksaan dokumentasi resmi Google (lihat bagian 13.4 dan Lampiran B):
+
+| Hal | Hasil pemeriksaan |
+|---|---|
+| Model yang dipakai | `gemini-3.5-flash-lite` — stabil, paling murah di kelas Flash, dan direkomendasikan Google untuk proyek baru menggantikan model Flash lama |
+| Model lama | `gemini-2.0-flash` (nilai lama di `.env.example`) **sudah tidak tersedia** untuk panggilan API biasa. `gemini-2.5-flash` sudah deprecated (permintaannya dialihkan ke `gemini-3.5-flash-lite`) |
+| Harga | Standar: $0,30 per 1 juta token input dan $2,50 per 1 juta token output. Batch/Flex: $0,15 dan $1,25 |
+| Gratis | Tier gratis ada dan tidak mengenakan biaya token (tapi baca catatan penggunaan data di bawah) |
+| Terms penggunaan data | **Tier gratis:** isi yang dikirim dan jawaban yang dihasilkan boleh dipakai Google untuk menyediakan layanan, memperbaiki produk, dan mengembangkan ML — kadang juga dibaca pemeriksa manusia. **Tier berbayar:** prompt dan jawaban **tidak** dipakai untuk memperbaiki produk; hanya disimpan untuk jangka waktu terbatas demi keselamatan |
+| Batas laju | Batas kuota gratis berlaku per model dan per proyek; angka per model berubah dari waktu ke waktu, jadi batas harian di aplikasi (`LLM_MAX_REQUESTS_PER_DAY`) tetap dipakai sebagai pagar pengaman |
+
+> ⚠️ **Catatan jujur untuk pengguna:** di tier gratis, teks transaksi yang dikirim bisa dibaca pemeriksa manusia Google. Untuk data keuangan pribadi yang sungguhan, disarankan memakai **tier berbayar** (biayanya sangat kecil: satu permintaan ekstraksi berbiaya di bawah satu sen). Hanya kalimat transaksi yang dikirim — bukan riwayat, nama, email, atau nomor rekening.
 
 Rancangan harus tetap bisa jalan **tanpa AI sama sekali** — input manual selalu tersedia sebagai jalan terakhir.
+
+Catatan implementasi (Tahap 9):
+
+- Lapisan AI ada di `app/ai/`: `client.py` (pemanggilan Gemini + penanganan kegagalan), `prompts.py` (prompt ekstraksi dan ringkasan), `schemas.py` (bentuk kandidat + skema Structured Output), `check.py` (pemeriksaan manual dari baris perintah).
+- **Tidak ada satu pun angka uang yang diambil dari keluaran AI.** AI mengembalikan `amount_text` sebagai teks, lalu `app/services/money_parser.py` menguraikannya. Kalau uraiannya gagal, aplikasi bertanya — bukan menebak.
+- Kategori yang dikembalikan AI **wajib** ada di daftar kategori milik pengguna (dicocokkan di `app/services/extraction_service.py`). Kategori di luar daftar itu tidak pernah lolos ke kandidat akhir.
+- `POST /api/v1/transactions/parse` **tidak menyimpan apa pun**. Ia mengembalikan kandidat dan daftar pertanyaan klarifikasi; penyimpanan tetap lewat `POST /api/v1/transactions` setelah pengguna mengonfirmasi.
+- Batas harian dihitung dari `audit_log` (entitas `ai_parse`), jadi batasnya berlaku lintas restart aplikasi dan lintas instance. Permintaan yang **gagal** pun tetap terhitung, karena dicatat sebelum AI dipanggil.
+- Semua kegagalan AI (kunci ditolak, kuota habis, layanan mati, keluaran rusak) diterjemahkan jadi kode `AI_UNAVAILABLE`, dengan pesan yang selalu menawarkan input manual.
+- `app/ai/schemas.py` memuat skema Structured Output untuk Gemini (`responseSchema`), jadi keluaran model bentuknya dijaga dan dicek lagi di kode.
+- Ringkasan naratif dashboard (`narrative`) **belum** diisi AI. Prompt ringkasannya sudah ada di `app/ai/prompts.py`, dan isinya akan diisi bersama tahap insight AI (Tahap 14–15), supaya batas pemakaian harian tidak bentrok dengan kuota ekstraksi.
 
 ---
 
@@ -1547,15 +1570,16 @@ Sasaran yang disepakati: **pembangunan dan pemakaian pribadi bisa Rp 0.** Berbay
 
 ### 13.4 Yang harus diperiksa sebelum Tahap 9
 
-Supaya tidak ada kejutan biaya, hal-hal berikut diperiksa langsung di dokumentasi resmi penyedia **sebelum** menulis kode AI:
+Supaya tidak ada kejutan biaya, hal-hal berikut diperiksa langsung di dokumentasi resmi penyedia **sebelum** menulis kode AI. **Pemeriksaan ini sudah dilakukan (Tahap 9).** Sumber: `https://aistudio.google.com/docs/pricing`, `.../docs/models`, `.../docs/rate-limits`, `.../docs/terms`.
 
-1. Nama model yang tersedia dan cocok untuk tugas ekstraksi.
-2. Besaran kuota gratis (kalau ada) dan apakah berlaku untuk penggunaan pribadi.
-3. Batas kecepatan (permintaan per menit/hari).
-4. Harga per satuan kalau kuota gratis habis.
-5. Ketentuan penggunaan data: apakah teks yang dikirim dipakai untuk pelatihan model.
+1. **Nama model yang tersedia dan cocok untuk tugas ekstraksi.** Dipakai `gemini-3.5-flash-lite`: stabil, paling murah di kelas Flash, dan direkomendasikan Google untuk proyek baru. Model lama `gemini-2.0-flash` **sudah tidak tersedia** untuk panggilan API biasa, jadi nilai lamanya di `.env.example` diganti.
+2. **Besaran kuota gratis.** Ada tier gratis tanpa biaya token untuk model Flash. Batas kuota gratis per model per proyek tidak diambil sebagai angka tetap di sini karena berubah dari waktu ke waktu; sebagai gantinya aplikasi memakai batas sendiri (`LLM_MAX_REQUESTS_PER_DAY`) yang bisa diprediksi dan diuji.
+3. **Batas kecepatan.** Batas kuota gratis berlaku per model per proyek (permintaan per menit dan per hari). Karena angkanya per model, batas sendiri di aplikasi dipakai sebagai pagar pengaman yang stabil.
+4. **Harga kalau kuota habis.** Standar $0,30 per 1 juta token input dan $2,50 per 1 juta token output; Batch/Flex $0,15 dan $1,25. Satu permintaan ekstraksi berbiaya di bawah satu sen, jadi 200 permintaan sehari tetap masuk akal.
+5. **Ketentuan penggunaan data.** Tier gratis: isi yang dikirim dan jawaban yang dihasilkan boleh dipakai Google untuk menyediakan layanan, memperbaiki produk, dan mengembangkan produk/jasa Google sendiri; secara spesifik, dokumen ini menyatakan bahwa pemeriksa manusia *dapat* membaca, memberi anotasi, dan memproses input serta output API, dan pengguna diminta untuk tidak mengirim informasi sensitif, rahasia, atau pribadi. Istilah retensi umum tidak disebutkan untuk layanan gratis ( grounding dengan Search/Maps disimpan 30 hari). Tier berbayar: Google menyatakan tidak memakai prompt maupun jawaban pengguna untuk memperbaiki produknya; prompt dan jawaban hanya dicatat untuk jangka waktu terbatas demi penanganan kebijakan keselamatan dan kewajiban hukum, dan bisa disimpan sementara atau di-cache di negara mana pun. Untuk EEA, Swiss, dan Inggris, ketentuan data tier berbayar juga berlaku untuk kuota gratis di Gemini API.
+6. **Konsekuensi untuk aplikasi ini.** Karena tier gratis bisa dibaca pemeriksa manusia, teks transaksi yang dikirim tidak boleh berisi hal yang sensitif. Aplikasi hanya mengirim kalimat transaksi — bukan riwayat, nama, email, atau nomor rekening. Untuk penggunaan sungguhan, disarankan tier berbayar; biayanya sangat kecil.
 
-Kalau hasil pemeriksaan menunjukkan biaya yang tidak terjangkau, pilihan yang tersedia: memakai model lebih kecil, memakai AI hanya untuk ringkasan (ekstraksi memakai aturan kode), atau menonaktifkan fitur AI sama sekali — aplikasi tetap berfungsi dengan input manual.
+Kalau hasil pemeriksaan menunjukkan biaya yang tidak terjangkau, pilihan yang tersedia: memakai model lebih kecil, memakai AI hanya untuk ringkasan (ekstraksi memakai aturan kode), atau menonaktifkan fitur AI sama sekali — aplikasi tetap berfungsi dengan input manual. **Hasilnya: biaya tidak menghalangi, jadi tahap ini dilanjutkan.**
 
 ---
 
@@ -1588,10 +1612,10 @@ Dikumpulkan di satu tempat supaya tidak terlupa. **Tidak satu pun angka di bawah
 
 | # | Yang perlu diverifikasi | Kapan diperiksa |
 |---|---|---|
-| 1 | Nama model Gemini yang tersedia dan cocok | Tahap 9 |
-| 2 | Kuota gratis Gemini & syaratnya | Tahap 9 |
-| 3 | Harga Gemini kalau kuota habis | Tahap 9 |
-| 4 | Ketentuan penggunaan data Gemini | Tahap 9 |
+| 1 | Nama model Gemini yang tersedia dan cocok | ✅ Dicek (Tahap 9): dipakai `gemini-3.5-flash-lite`; `gemini-2.0-flash` sudah tidak tersedia untuk panggilan API biasa |
+| 2 | Kuota gratis Gemini & syaratnya | ✅ Dicek (Tahap 9): tier gratis ada tanpa biaya token; batas per model tidak dipatok sebagai angka tetap, aplikasi memakai batas sendiri |
+| 3 | Harga Gemini kalau kuota habis | ✅ Dicek (Tahap 9): $0,30/1 juta token input dan $2,50/1 juta token output (standar); Batch/Flex setengahnya |
+| 4 | Ketentuan penggunaan data Gemini | ✅ Dicek (Tahap 9): tier gratis boleh dibaca pemeriksa manusia dan dipakai untuk pengembangan produk; tier berbayar tidak dipakai untuk memperbaiki produk |
 | 5 | Ukuran & kecepatan model faster-whisper | Tahap 11 |
 | 6 | Apakah `faster-whisper` berjalan lancar di Python 3.14 | Tahap 11 |
 | 7 | Versi paket Python & Flutter yang benar-benar tersedia | ✅ Paket Python **sudah** dipatok di `requirements.txt` (Tahap 2). Paket Flutter diperiksa di Tahap 12 |

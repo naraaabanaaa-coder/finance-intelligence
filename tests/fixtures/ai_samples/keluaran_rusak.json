@@ -1,0 +1,19 @@
+{
+  "_catatan": "Contoh keluaran Gemini yang rusak: teksnya bukan JSON. Harus ditolak, tidak boleh membuat aplikasi error.",
+  "_teks": "beli bakso 5000",
+  "respons": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "text": "Maaf, saya tidak bisa membantu permintaan itu."
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP"
+      }
+    ]
+  }
+}

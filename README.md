@@ -2,7 +2,7 @@
 
 Aplikasi keuangan pribadi **Android-first** dengan kecerdasan buatan: dashboard keuangan pintar, prediksi arus kas, analisis pengeluaran, dan input transaksi lewat teks atau suara bahasa Indonesia.
 
-> **Status:** Tahap 4 — autentikasi pengguna selesai. Skema database dan migrasi sudah ada. Belum ada modul keuangan, AI, atau aplikasi Android.
+> **Status:** Tahap 9 — lapisan AI ekstraksi selesai. Teks bahasa Indonesia bisa diubah menjadi kandidat transaksi yang sudah divalidasi kode. Belum ada ringkasan naratif AI, prediksi, analisis, suara, atau aplikasi Android.
 > Lihat [ROADMAP.md](ROADMAP.md) untuk urutan tahap berikutnya.
 
 ## Empat modul inti
@@ -77,6 +77,59 @@ Dokumentasi API otomatis tersedia di `http://127.0.0.1:8000/docs`.
 | `GET` | `/api/v1/auth/me` | Data pengguna yang sedang masuk |
 | `PATCH` | `/api/v1/auth/me` | Ubah profil |
 | `POST` | `/api/v1/auth/change-password` | Ganti kata sandi |
+| `GET` | `/api/v1/accounts` | Daftar akun |
+| `POST` | `/api/v1/accounts` | Buat akun |
+| `GET` | `/api/v1/accounts/{id}` | Detail satu akun |
+| `PATCH` | `/api/v1/accounts/{id}` | Ubah akun |
+| `POST` | `/api/v1/accounts/{id}/archive` | Arsipkan akun |
+| `POST` | `/api/v1/accounts/{id}/unarchive` | Kembalikan akun dari arsip |
+| `GET` | `/api/v1/categories` | Daftar kategori |
+| `POST` | `/api/v1/categories` | Buat kategori |
+| `POST` | `/api/v1/categories/defaults` | Muat kategori bawaan |
+| `GET` | `/api/v1/categories/{id}` | Detail satu kategori |
+| `PATCH` | `/api/v1/categories/{id}` | Ubah kategori |
+| `POST` | `/api/v1/categories/{id}/archive` | Arsipkan kategori |
+| `POST` | `/api/v1/categories/{id}/unarchive` | Kembalikan kategori dari arsip |
+| `POST` | `/api/v1/transactions/parse` | Ubah teks bebas jadi kandidat transaksi (AI) |
+| `POST` | `/api/v1/transactions` | Buat transaksi (manual) |
+| `GET` | `/api/v1/transactions` | Daftar transaksi |
+| `GET` | `/api/v1/transactions/{id}` | Detail satu transaksi |
+| `PATCH` | `/api/v1/transactions/{id}` | Ubah transaksi |
+| `POST` | `/api/v1/transactions/{id}/confirm` | Konfirmasi lalu simpan transaksi |
+| `DELETE` | `/api/v1/transactions/{id}` | Hapus transaksi |
+| `GET` | `/api/v1/dashboard/summary` | Ringkasan keuangan |
+| `GET` | `/api/v1/dashboard/categories` | Rincian per kategori |
+| `GET` | `/api/v1/dashboard/trend` | Tren keuangan |
+
+### Memakai ekstraksi AI
+
+`POST /api/v1/transactions/parse` mengubah kalimat bebas menjadi **kandidat**
+transaksi. Endpoint ini tidak menyimpan apa pun — hasilnya harus dikonfirmasi
+pengguna dulu.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/transactions/parse \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: application/json" \
+  -d '{"text": "beli bakso 5000"}'
+```
+
+Kalau `GEMINI_API_KEY` belum diisi, endpoint membalas `AI_UNAVAILABLE` dan
+menyarankan input manual. Batas pemakaian harian diatur lewat
+`LLM_MAX_REQUESTS_PER_DAY`.
+
+> ⚠️ **Soal data yang dikirim ke Gemini:** hanya kalimat transaksi yang
+> dikirim — bukan riwayat transaksi, nama, email, atau nomor rekening. Pada
+> **tier gratis**, isi yang dikirim dan jawaban yang dihasilkan boleh dipakai
+> Google untuk pengembangan produk dan kadang dibaca pemeriksa manusia. Untuk
+> data keuangan pribadi yang sungguhan, disarankan memakai **tier berbayar**
+> (biayanya sangat kecil: satu permintaan ekstraksi di bawah satu sen).
+
+Pemeriksaan manual tanpa server:
+
+```bash
+python -m app.ai.check --text "beli bakso 5000"
+```
 
 Endpoint yang butuh login memakai header:
 

@@ -35,12 +35,12 @@ Setiap tahap dirancang supaya:
 | 1 | Dokumen arsitektur & roadmap | ✅ Selesai | `422bede` |
 | 2 | Kerangka backend FastAPI | ✅ Selesai | `083d0eb` |
 | 3 | Database & migrasi awal | ✅ Selesai | `737b2a0` |
-| 4 | Autentikasi pengguna | 🔄 Sedang dikerjakan | — |
-| 5 | Akun & kategori | ⬜ Belum | — |
-| 6 | Transaksi manual | ⬜ Belum | — |
-| 7 | Mesin perhitungan deterministik | ⬜ Belum | — |
-| 8 | Endpoint dashboard | ⬜ Belum | — |
-| 9 | Lapisan AI ekstraksi | ⬜ Belum | — |
+| 4 | Autentikasi pengguna | ✅ Selesai | `d568839` |
+| 5 | Akun & kategori | ✅ Selesai | `e575d81` |
+| 6 | Transaksi manual | ✅ Selesai | `878cda8` |
+| 7 | Mesin perhitungan deterministik | ✅ Selesai | `7e57529` |
+| 8 | Endpoint dashboard | ✅ Selesai | `c487ecc` |
+| 9 | Lapisan AI ekstraksi | ✅ Selesai | lihat riwayat git |
 | 10 | Klarifikasi, konfirmasi, duplikat | ⬜ Belum | — |
 | 11 | Suara ke teks (STT lokal) | ⬜ Belum | — |
 | 12 | Kerangka aplikasi Flutter | ⬜ Belum | — |
@@ -65,7 +65,7 @@ Urutan di atas sesuai kesepakatan, dengan dua penyesuaian yang punya alasan tekn
 | Git (tersedia: 2.53) | Tahap 2 | ✅ Ada |
 | **JDK / Android Studio** | **Tahap 12** | ❌ **Belum ada** |
 | Perangkat atau emulator Android | Tahap 12 | Belum diperiksa |
-| Kunci API Gemini (opsional, untuk Tahap 9) | Tahap 9 | Belum ada |
+| Kunci API Gemini (opsional, untuk Tahap 9) | Tahap 9 | Belum ada — pemeriksaan manual belum bisa dijalankan |
 | PostgreSQL | Tahap 17 | ❌ Belum ada (tidak menghalangi) |
 
 > ⚠️ **JDK belum terpasang.** Build Android **akan gagal** tanpa itu. Harus dipasang sebelum Tahap 12. Tahap 2–11 (backend) tidak terpengaruh dan bisa dikerjakan lebih dulu.
@@ -429,7 +429,7 @@ mypy
 - `GET /dashboard/summary`, `/dashboard/by-category`, `/dashboard/trend`.
 - Seluruh angka diambil dari mesin perhitungan Tahap 7 — tidak ada rumus baru di lapisan API.
 - Penanda "data belum cukup" untuk perbandingan periode yang belum punya pembanding.
-- Struktur jawaban sudah menyediakan tempat untuk ringkasan naratif AI (diisi di Tahap 9).
+- Struktur jawaban sudah menyediakan tempat untuk ringkasan naratif AI (diisi bersama tahap insight AI, Tahap 14–15).
 - `tests/test_dashboard.py`.
 
 **File terpengaruh:** `app/api/v1/dashboard.py`, `app/services/dashboard_service.py`, `app/schemas/dashboard.py`, `app/repositories/transaction_repository.py`, `app/services/periods.py`, `app/api/v1/__init__.py`, `tests/test_dashboard.py`, `tests/test_periods.py`
@@ -467,18 +467,20 @@ mypy
 
 ---
 
-## Tahap 9 — Lapisan AI ekstraksi ⬜
+## Tahap 9 — Lapisan AI ekstraksi ✅
+
+**Status:** Selesai — commit (lihat riwayat git) "Tahap 9: lapisan AI ekstraksi dengan validasi deterministik"
 
 **Tujuan:** Pengguna bisa mengetik kalimat bebas dan mendapat kandidat transaksi terstruktur — dengan AI yang tidak pernah menghitung dan tidak pernah menyimpan.
 
-**Prasyarat yang harus diperiksa lebih dulu (jangan dikarang):**
-- Nama model Gemini yang tersedia dan cocok untuk ekstraksi.
-- Kuota gratis (kalau ada) dan syaratnya.
-- Batas kecepatan.
-- Harga kalau kuota habis.
-- Ketentuan penggunaan data: apakah teks dikirim dipakai untuk pelatihan.
+**Prasyarat yang sudah diperiksa (sumber: dokumentasi resmi Google — `aistudio.google.com/docs/pricing`, `/docs/models`, `/docs/rate-limits`, `/docs/terms`):**
+- Nama model: dipakai **`gemini-3.5-flash-lite`** (stabil, termurah di kelas Flash, direkomendasikan untuk proyek baru). Model lama `gemini-2.0-flash` **sudah tidak tersedia** untuk panggilan API biasa, jadi nilai lamanya di `.env.example` diganti.
+- Kuota gratis: ada, tanpa biaya token. Batas kuota gratis per model tidak dipatok sebagai angka tetap (berubah dari waktu ke waktu) — aplikasi memakai batas sendiri yang bisa diuji.
+- Batas kecepatan: kuota gratis berlaku per model per proyek; aplikasi menutup celahnya dengan `LLM_MAX_REQUESTS_PER_DAY`.
+- Harga: $0,30 per 1 juta token input, $2,50 per 1 juta token output (standar); Batch/Flex setengahnya. Satu permintaan ekstraksi berbiaya di bawah satu sen.
+- Ketentuan penggunaan data: tier gratis boleh dibaca pemeriksa manusia dan dipakai untuk pengembangan produk; tier berbayar tidak dipakai untuk memperbaiki produk.
 
-**Kalau kuota/biaya ternyata tidak sesuai harapan, berhenti dan laporkan ke pengguna sebelum melanjutkan.** Pilihan yang tersedia: model lebih kecil, AI hanya untuk ringkasan, atau tanpa AI sama sekali.
+**Hasil pemeriksaan biaya: biaya tidak menghalangi, jadi tahap ini dilanjutkan** (sesuai aturan di atas). Catatan jujur untuk pengguna: di tier gratis, kalimat transaksi yang dikirim bisa dibaca pemeriksa manusia Google — untuk data keuangan sungguhan disarankan tier berbayar.
 
 **Lingkup:**
 - `app/ai/client.py` — pemanggilan Gemini dengan batas waktu dan penanganan kegagalan.
@@ -502,17 +504,42 @@ python -m app.ai.check --text "beli bakso 5000"
 
 **Hasil yang diharapkan:** Kalimat bahasa Indonesia berubah menjadi kandidat yang sudah divalidasi, siap dikonfirmasi pengguna.
 
+**Catatan implementasi:**
+- `app/ai/` berisi empat berkas: `client.py` (pemanggilan Gemini + pemetaan kegagalan ke kode error), `prompts.py` (prompt ekstraksi & ringkasan sesuai bagian 7.3 & 7.6 arsitektur), `schemas.py` (bentuk kandidat + skema Structured Output), dan `check.py` (pemeriksaan manual dari baris perintah).
+- Skema keluaran dikunci dengan `responseSchema` Gemini. Kalau API menolaknya, kode mencoba **satu kali** lagi tanpa skema (keluaran tetap JSON dan tetap diperiksa kode).
+- Jumlah uang selalu kembali dari AI sebagai **teks** (`amount_text`), lalu di-parse `app/services/money_parser.py`. Kalau uraiannya gagal → aplikasi bertanya, bukan menebak.
+- Kategori hasil AI wajib ada di daftar kategori milik pengguna **dan** jenisnya cocok. Kategori asing tidak pernah lolos.
+- Tanggal diuraikan kode dari teks (`2025-03-14`, `14/03/2025`, `14 Maret 2025`, `hari ini`, `kemarin`, `3 hari lalu`, `2 minggu lalu`, nama hari). Tanggal yang tidak bisa dimengerti atau lebih dari 1 hari di masa depan → pertanyaan.
+- Jumlah yang jauh di atas kebiasaan pengguna (lebih dari 5× rata-rata transaksi sejenis yang tersimpan dalam 30 hari terakhir) → **pertanyaan**, bukan penolakan. Keputusan tetap di pengguna.
+- `POST /api/v1/transactions/parse` **tidak menyimpan apa pun** ke database; kandidat dan pertanyaannya dikembalikan ke aplikasi. Penyimpanan tetap lewat `POST /api/v1/transactions` setelah konfirmasi pengguna.
+- Batas harian dihitung dari `audit_log` (entitas `ai_parse`), jadi berlaku lintas restart dan lintas instance. Permintaan yang gagal pun terhitung, karena dicatat sebelum AI dipanggil.
+- Semua kegagalan AI (kunci ditolak, kuota habis, layanan mati, keluaran rusak) → kode `AI_UNAVAILABLE`, dengan pesan yang selalu menawarkan input manual. HTTP 503 dipetakan ke kode tersebut.
+- Pertanyaan klarifikasi dibatasi **maksimal satu per bidang** dan diurutkan dari yang paling penting.
+
 **Kriteria terima:**
-- [ ] `"beli bakso 5000"` menghasilkan kandidat pengeluaran Rp 5.000 dengan kategori makanan
-- [ ] `"gaji masuk 5 juta"` menghasilkan kandidat pemasukan Rp 5.000.000
-- [ ] Jumlah **selalu** di-parse kode; tidak ada angka yang diambil mentah dari AI
-- [ ] Kategori yang tidak ada di daftar pengguna tidak pernah lolos ke kandidat akhir
-- [ ] Keluaran AI yang rusak/tidak sesuai skema ditolak, aplikasi tidak error
-- [ ] Saat AI mati atau kuota habis, endpoint menjawab `ai_unavailable` dan **tidak** menyimpan apa pun
-- [ ] Tidak ada jalur di mana keluaran AI langsung masuk database
-- [ ] Batas permintaan harian benar-benar bekerja
-- [ ] Tes lulus tanpa memanggil AI sungguhan (tanpa biaya, tanpa internet)
-- [ ] Hasil pemeriksaan manual dengan kunci asli dicatat apa adanya di laporan tahap
+- [x] `"beli bakso 5000"` menghasilkan kandidat pengeluaran Rp 5.000 dengan kategori makanan
+- [x] `"gaji masuk 5 juta"` menghasilkan kandidat pemasukan Rp 5.000.000
+- [x] Jumlah **selalu** di-parse kode; tidak ada angka yang diambil mentah dari AI
+- [x] Kategori yang tidak ada di daftar pengguna tidak pernah lolos ke kandidat akhir
+- [x] Keluaran AI yang rusak/tidak sesuai skema ditolak, aplikasi tidak error
+- [x] Saat AI mati atau kuota habis, endpoint menjawab `ai_unavailable` dan **tidak** menyimpan apa pun
+- [x] Tidak ada jalur di mana keluaran AI langsung masuk database
+- [x] Batas permintaan harian benar-benar bekerja
+- [x] Tes lulus tanpa memanggil AI sungguhan (tanpa biaya, tanpa internet)
+- [x] Hasil pemeriksaan manual dengan kunci asli dicatat apa adanya di laporan tahap
+
+**Laporan pemeriksaan manual (dicatat apa adanya):**
+
+Pemeriksaan manual **belum dijalankan** — lingkungan ini tidak punya `GEMINI_API_KEY` yang terisi, jadi tidak ada panggilan API sungguhan yang dibuat. Yang sudah dilakukan:
+
+- Format keluaran Gemini yang dipakai tes diambil dari contoh keluaran model yang disimpan di `tests/fixtures/ai_samples/*.json`.
+- Perintah untuk menjalankannya nanti (perlu `.env` berisi kunci):
+  ```bash
+  python -m app.ai.check --text "beli bakso 5000"
+  ```
+- Perintah itu menampilkan keluaran mentah AI, hasil validasi kode, dan daftar pertanyaan klarifikasi.
+
+**Catatan ruang lingkup:** ringkasan naratif dashboard (`narrative`) **tidak** diisi pada tahap ini — promptnya sudah ada di `app/ai/prompts.py`, dan isinya akan diisi bersama tahap insight AI (Tahap 14–15) supaya tidak bentrok dengan kuota harian ekstraksi.
 
 **Pesan commit:** `Tahap 9: lapisan AI ekstraksi dengan validasi deterministik`
 

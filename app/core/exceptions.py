@@ -40,6 +40,9 @@ _STATUS_TO_CODE: dict[int, ErrorCode] = {
     status.HTTP_404_NOT_FOUND: ErrorCode.NOT_FOUND,
     status.HTTP_409_CONFLICT: ErrorCode.CONFLICT,
     status.HTTP_429_TOO_MANY_REQUESTS: ErrorCode.RATE_LIMITED,
+    # 503 dipakai khusus saat fitur AI tidak bisa dipakai. Kodenya
+    # AI_UNAVAILABLE supaya aplikasi tahu harus menawarkan input manual.
+    status.HTTP_503_SERVICE_UNAVAILABLE: ErrorCode.AI_UNAVAILABLE,
 }
 
 

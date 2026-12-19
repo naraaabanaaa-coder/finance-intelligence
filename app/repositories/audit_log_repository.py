@@ -6,9 +6,10 @@ Aturan proyek: hanya lapisan ini yang boleh menyentuh database.
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import AuditAction, AuditLog
@@ -61,4 +62,29 @@ def list_audit_logs(
     return list(session.scalars(stmt))
 
 
-__all__ = ["AuditAction", "add_audit_log", "list_audit_logs"]
+def count_audit_logs(
+    session: Session,
+    *,
+    user_id: str,
+    entity: str | None = None,
+    action: str | None = None,
+    since: datetime | None = None,
+) -> int:
+    """Hitung jumlah catatan audit milik pengguna dengan criteria tertentu.
+
+    Dipakai untuk menghitung permintaan AI per hari, supaya batas pemakaian
+    tetap berlaku lintas restart aplikasi.
+    """
+    stmt = select(func.count()).select_from(AuditLog).where(AuditLog.user_id == user_id)
+
+    if entity is not None:
+        stmt = stmt.where(AuditLog.entity == entity)
+    if action is not None:
+        stmt = stmt.where(AuditLog.action == action)
+    if since is not None:
+        stmt = stmt.where(AuditLog.created_at >= since)
+
+    return session.scalar(stmt) or 0
+
+
+__all__ = ["AuditAction", "add_audit_log", "count_audit_logs", "list_audit_logs"]

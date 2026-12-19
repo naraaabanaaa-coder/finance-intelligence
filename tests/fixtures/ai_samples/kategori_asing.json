@@ -1,0 +1,19 @@
+{
+  "_catatan": "Contoh keluaran Gemini yang mengarang kategori di luar daftar pengguna. Kategori seperti ini tidak boleh lolos.",
+  "_teks": "beli buku 100rb",
+  "respons": {
+    "candidates": [
+      {
+        "content": {
+          "parts": [
+            {
+              "text": "{\"is_transaction\": true, \"type\": \"expense\", \"amount_text\": \"100rb\", \"currency\": \"IDR\", \"category_guess\": \"Krypton\", \"date_text\": null, \"merchant\": null, \"description\": \"beli buku\", \"confidence\": 0.6}"
+            }
+          ],
+          "role": "model"
+        },
+        "finishReason": "STOP"
+      }
+    ]
+  }
+}
