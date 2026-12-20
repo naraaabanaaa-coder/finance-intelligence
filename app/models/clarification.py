@@ -27,8 +27,11 @@ class ClarificationField:
     CATEGORY = "category"
     DATE = "date"
     ACCOUNT = "account"
+    # Bukan bagian data, tapi keputusan pengguna: "ini transaksi baru, bukan
+    # duplikat". Dijawab dengan ``ya``/``tidak``.
+    DUPLICATE = "duplicate"
 
-    ALL = (AMOUNT, TYPE, CATEGORY, DATE, ACCOUNT)
+    ALL = (AMOUNT, TYPE, CATEGORY, DATE, ACCOUNT, DUPLICATE)
 
 
 class Clarification(Base):

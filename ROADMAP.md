@@ -545,7 +545,9 @@ Pemeriksaan manual **belum dijalankan** — lingkungan ini tidak punya `GEMINI_A
 
 ---
 
-## Tahap 10 — Klarifikasi, konfirmasi, duplikat ⬜
+## Tahap 10 — Klarifikasi, konfirmasi, duplikat ✅
+
+**Status:** Selesai — commit (lihat riwayat git) "Tahap 10: klarifikasi, konfirmasi, dan deteksi duplikat"
 
 **Tujuan:** Menutup celah terakhir sebelum transaksi tersimpan: aplikasi bertanya kalau ambigu, memberi peringatan kalau mirip duplikat, dan hanya menyimpan setelah pengguna setuju.
 
@@ -558,27 +560,42 @@ Pemeriksaan manual **belum dijalankan** — lingkungan ini tidak punya `GEMINI_A
 - Pembersihan otomatis draf telantar yang tidak pernah dikonfirmasi.
 - `tests/test_clarification.py`, `tests/test_duplicate.py`.
 
-**File terpengaruh:** `app/services/clarification_service.py`, `app/services/duplicate_service.py`, `app/api/v1/transactions.py`, `app/schemas/clarification.py`, `tests/*`
+**File terpengaruh:** `app/services/clarification_service.py`, `app/services/duplicate_service.py`, `app/api/v1/transactions.py`, `app/schemas/clarification.py`, `app/schemas/duplicate.py`, `app/services/extraction_service.py`, `app/repositories/transaction_repository.py`, `app/models/clarification.py`, `tests/test_clarification.py`, `tests/test_duplicate.py`
 
 **Perintah yang dijalankan:**
 ```bash
 alembic upgrade head
 pytest tests/test_clarification.py tests/test_duplicate.py -v
 ruff check .
+ruff format --check .
+mypy
 ```
 
 **Hasil yang diharapkan:** Tidak ada transaksi yang bisa tersimpan tanpa jawaban pengguna.
 
+**Catatan implementasi:**
+- Endpoint baru `POST /api/v1/transactions/from-text` — jalur lengkap: teks → draf → pertanyaan klarifikasi. Status jawabannya: `ready`, `needs_clarification`, `needs_split`, atau `not_a_transaction`. Endpoint `POST /transactions/parse` (Tahap 9) tetap ada dan tetap **tidak menyimpan apa pun**.
+- `app/services/clarification_service.py` adalah satu-satunya sumber aturan "kapan bertanya" (`pertanyaan_untuk()`). Aturan dari Tahap 9 (`extraction_service.validasi_kandidat`) hanya memberi pesan yang lebih informatif; daftar pertanyaannya digabung di `_gabung_pertanyaan()` sehingga **maksimal satu pertanyaan per bidang** tetap terjaga di satu tempat.
+- Pertanyaan klarifikasi punya nama field yang sama dengan kolom `clarifications.field`: `amount`, `type`, `category`, `date`, `account`, dan `duplicate`. Field `duplicate` adalah keputusan pengguna ("ini transaksi baru, bukan duplikat"), dijawab `ya`/`tidak`.
+- Draf boleh belum lengkap: jumlah `0` dan jenis `unknown` bisa disimpan **sementara** sebagai draf. Aturan "jumlah harus lebih dari nol" dan "jenis harus income/expense" ditegakkan lagi saat konfirmasi, jadi draf yang belum lengkap tidak pernah masuk dashboard.
+- `POST /transactions/{id}/confirm` menolak transaksi berstatus `needs_clarification` dengan 409 — tidak ada jalan pintas untuk menyimpan sebelum pertanyaan terjawab.
+- Kategori dari kandidat AI dicek ulang terhadap daftar kategori pengguna. Kategori asing (atau yang sudah diarsipkan) dianggap belum pasti → jadi pertanyaan, bukan diam-diam dipakai.
+- Deteksi duplikat hanya membandingkan transaksi yang benar-benar sudah ada (`saved` atau `confirmed`). Draf yang belum pernah dikonfirmasi tidak dihitung, jadi pengguna tidak melihat peringatan untuk transaksi yang belum pernah dia setujui.
+- Peringatan duplikat **tidak pernah** membatalkan penyimpanan. Dua transaksi serupa tetap bisa disimpan dua kali; yang terjadi hanya pertanyaan tambahan, dan jawabannya tersimpan di `clarifications`.
+- Teks multi-transaksi: AI mengembalikan array `transactions`; `extraction_service.pecah_kandidat()` memecahnya, dan tiap bagian divalidasi terpisah. Dua transaksi tidak pernah digabung.
+- Draf telantar (status `draft` atau `needs_clarification`, sudah lewat 7 hari) dibersihkan lewat `POST /transactions/drafts/cleanup`, dan juga otomatis setiap kali `/from-text` dipanggil. Draf seperti ini tidak pernah dihitung di mana pun, jadi membersihkannya tidak mengubah angka pengguna.
+- Tidak ada perubahan skema database pada tahap ini — tabel `clarifications` sudah ada sejak Tahap 3.
+
 **Kriteria terima:**
-- [ ] Setiap aturan "kapan bertanya" di bagian 7.5 arsitektur punya tes
-- [ ] Jumlah transaksi tidak boleh lebih dari satu pertanyaan per bidang
-- [ ] Transaksi berstatus `needs_clarification` **tidak pernah** muncul di dashboard
-- [ ] Jawaban pengguna tersimpan di `clarifications` beserta waktunya
-- [ ] Dua transaksi serupa dalam 24 jam memicu peringatan duplikat (bukan penolakan otomatis)
-- [ ] Pengguna tetap bisa menyimpan meski ada peringatan duplikat (keputusan ada di pengguna)
-- [ ] Teks dengan dua transaksi menawarkan pemisahan
-- [ ] Draf telantar dibersihkan setelah jangka waktu tertentu
-- [ ] Tes lulus
+- [x] Setiap aturan "kapan bertanya" di bagian 7.5 arsitektur punya tes
+- [x] Jumlah transaksi tidak boleh lebih dari satu pertanyaan per bidang
+- [x] Transaksi berstatus `needs_clarification` **tidak pernah** muncul di dashboard
+- [x] Jawaban pengguna tersimpan di `clarifications` beserta waktunya
+- [x] Dua transaksi serupa dalam 24 jam memicu peringatan duplikat (bukan penolakan otomatis)
+- [x] Pengguna tetap bisa menyimpan meski ada peringatan duplikat (keputusan ada di pengguna)
+- [x] Teks dengan dua transaksi menawarkan pemisahan
+- [x] Draf telantar dibersihkan setelah jangka waktu tertentu
+- [x] Tes lulus
 
 **Pesan commit:** `Tahap 10: klarifikasi, konfirmasi, dan deteksi duplikat`
 

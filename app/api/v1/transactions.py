@@ -13,15 +13,30 @@ Hanya ``saved`` yang dihitung di dashboard, analisis, dan prediksi. Karena itu
 
 from __future__ import annotations
 
+import dataclasses
+import json
 from datetime import UTC, date, datetime
-from typing import Annotated
+from typing import Annotated, NoReturn
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response, status
 
 from app.api.deps import CurrentUser, SessionDep
 from app.core.config import get_settings
-from app.models import Transaction
+from app.models import Clarification, Transaction
+from app.schemas.clarification import (
+    CLARIFICATION_FIELD_LABELS_ID,
+    DRAFT_STATUS_LABELS_ID,
+    ClarificationAnswerRequest,
+    ClarificationAnswerResponse,
+    ClarificationListResponse,
+    ClarificationOptionSchema,
+    ClarificationResponse,
+    DraftCleanupResponse,
+    TransactionFromTextRequest,
+    TransactionFromTextResponse,
+)
+from app.schemas.duplicate import DuplicateMatchSchema, DuplicateWarningSchema
 from app.schemas.transaction import (
     PARSE_STATUS_LABELS_ID,
     TRANSACTION_STATUS_LABELS_ID,
@@ -38,14 +53,20 @@ from app.schemas.transaction import (
     TransactionResponse,
     TransactionUpdate,
 )
-from app.services import extraction_service, transaction_service
+from app.services import (
+    clarification_service,
+    duplicate_service,
+    extraction_service,
+    transaction_service,
+)
+from app.services.clarification_service import ClarificationError
 from app.services.extraction_service import ExtractionError
 from app.services.transaction_service import TransactionError
 
 router = APIRouter(prefix="/transactions", tags=["transaksi"])
 
 
-def _raise_http(exc: TransactionError) -> None:
+def _raise_http(exc: TransactionError) -> NoReturn:
     """Ubah TransactionError menjadi jawaban HTTP dengan pesan bahasa Indonesia."""
     raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
@@ -419,3 +440,367 @@ def delete_transaction(
     except TransactionError as exc:
         session.rollback()
         _raise_http(exc)
+
+
+# ---------------------------------------------------------------------------
+# Klarifikasi, konfirmasi, dan duplikat
+# ---------------------------------------------------------------------------
+
+
+def _raise_clarification(exc: ClarificationError) -> NoReturn:
+    """Ubah ClarificationError menjadi jawaban HTTP dengan pesan Indonesia."""
+    raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
+def _to_clarification_response(klarifikasi: Clarification) -> ClarificationResponse:
+    """Ubah baris klarifikasi menjadi bentuk jawaban."""
+    opsi: list[ClarificationOptionSchema] | None = None
+    if klarifikasi.options:
+        try:
+            data = json.loads(klarifikasi.options)
+        except (TypeError, ValueError):
+            data = []
+        if isinstance(data, list):
+            opsi = [
+                ClarificationOptionSchema(
+                    id=str(item.get("id", "")),
+                    label=str(item.get("label", "")),
+                )
+                for item in data
+                if isinstance(item, dict)
+            ]
+
+    return ClarificationResponse(
+        id=klarifikasi.id,
+        field=klarifikasi.field,
+        field_label=CLARIFICATION_FIELD_LABELS_ID.get(klarifikasi.field, klarifikasi.field),
+        question=klarifikasi.question,
+        options=opsi,
+        answer=klarifikasi.answer,
+        answered_at=klarifikasi.answered_at,
+        created_at=klarifikasi.created_at,
+        is_answered=klarifikasi.is_answered,
+    )
+
+
+def _to_duplicate_warning(
+    warning: duplicate_service.DuplicateWarning,
+) -> DuplicateWarningSchema:
+    """Ubah peringatan duplikat menjadi bentuk jawaban."""
+    return DuplicateWarningSchema(
+        has_duplicate=warning.has_duplicates,
+        message=warning.message or None,
+        matches=[
+            DuplicateMatchSchema(
+                id=item.id,
+                occurred_at=item.occurred_at,
+                amount_minor=item.amount_minor,
+                type=item.type,
+                type_label=TRANSACTION_TYPE_LABELS_ID.get(item.type, item.type),
+                description=item.description,
+                status=item.status,
+            )
+            for item in warning.transactions
+        ],
+    )
+
+
+def _deskripsi_bagian(candidate: object) -> str:
+    """Ringkasan satu bagian transaksi, untuk daftar pemecahan."""
+    deskripsi = getattr(candidate, "description", None)
+    jumlah = getattr(candidate, "amount_text", None)
+    if deskripsi and jumlah:
+        return f"{deskripsi} — {jumlah}"
+    return str(deskripsi or jumlah or "")
+
+
+@router.post(
+    "/from-text",
+    response_model=TransactionFromTextResponse,
+    summary="Catat transaksi dari teks bebas",
+)
+def create_transaction_from_text(
+    payload: TransactionFromTextRequest,
+    request: Request,
+    current_user: CurrentUser,
+    session: SessionDep,
+) -> TransactionFromTextResponse:
+    """Ubah kalimat bebas menjadi draf transaksi, lalu tanyakan yang ambigu.
+
+    Alurnya:
+
+    - kalau teksnya jelas, draf dibuat dan siap dikonfirmasi;
+    - kalau ada yang ambigu (jumlah, jenis, kategori, tanggal), draf dibuat
+      berstatus ``needs_clarification`` beserta pertanyaannya;
+    - kalau teksnya memuat beberapa transaksi, aplikasi menawarkan memisah
+      (balas dengan ``split: true`` untuk memecahnya);
+    - kalau ada transaksi yang mirip, peringatan duplikat dikirim — **bukan**
+      penolakan.
+
+    Tidak ada yang dihitung di dashboard sampai pengguna mengonfirmasi drafnya.
+    """
+    settings = get_settings()
+    teks = payload.text.strip()
+
+    if not teks:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Teks transaksi tidak boleh kosong.",
+        )
+    if len(teks) > settings.llm_max_text_length:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Teks terlalu panjang. Maksimal {settings.llm_max_text_length} karakter.",
+        )
+
+    hari_ini = _tanggal_pengguna(current_user.timezone)
+
+    try:
+        extraction_service.periksa_batas_harian(
+            session,
+            user_id=current_user.id,
+            timezone=current_user.timezone,
+            today=hari_ini,
+        )
+    except ExtractionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    if not settings.gemini_api_key.strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Fitur AI belum diaktifkan. Mohon isi GEMINI_API_KEY di konfigurasi aplikasi, "
+                "sementara transaksi bisa dicatat lewat input manual."
+            ),
+        )
+
+    # Permintaan yang gagal pun harus terhitung dalam batas harian.
+    extraction_service.catat_permintaan_ai(session, user_id=current_user.id)
+    session.commit()
+
+    try:
+        hasil = extraction_service.parse_text(
+            session,
+            user_id=current_user.id,
+            text=teks,
+            timezone=current_user.timezone,
+            today=hari_ini,
+            pemeriksa_batas=False,
+        )
+    except ExtractionError as exc:
+        session.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    if hasil.status == extraction_service.STATUS_BUKAN_TRANSAKSI:
+        return TransactionFromTextResponse(
+            status="not_a_transaction",
+            status_label=DRAFT_STATUS_LABELS_ID["not_a_transaction"],
+            message=hasil.message,
+        )
+
+    # Teks memuat beberapa transaksi: tawarkan memisah dulu.
+    if hasil.status == extraction_service.STATUS_PERLU_DIPISAH and not payload.split:
+        return TransactionFromTextResponse(
+            status="needs_split",
+            status_label=DRAFT_STATUS_LABELS_ID["needs_split"],
+            message=hasil.message,
+            parts=[
+                _deskripsi_bagian(bagian.candidate)
+                for bagian in hasil.parts
+                if bagian.candidate is not None
+            ],
+        )
+
+    bagian_banyak = hasil.status == extraction_service.STATUS_PERLU_DIPISAH
+    daftar_bagian = hasil.parts if bagian_banyak else (hasil,)
+
+    # Draf telantar dibersihkan lebih dulu supaya tidak menumpuk.
+    try:
+        clarification_service.bersihkan_draf_telantar(
+            session, user_id=current_user.id, hari_ini=hari_ini
+        )
+    except ClarificationError as exc:  # pragma: no cover - jaga-jaga
+        session.rollback()
+        _raise_clarification(exc)
+
+    draf_dibuat: list[clarification_service.HasilDraf] = []
+    try:
+        for bagian in daftar_bagian:
+            if bagian.candidate is None:
+                continue
+            draf = clarification_service.buat_draf(
+                session,
+                user_id=current_user.id,
+                timezone_pengguna=current_user.timezone,
+                kandidat=bagian.candidate,
+                pertanyaan=bagian.questions,
+                raw_input=teks,
+                input_method="text",
+                account_id=payload.account_id,
+                hari_ini=hari_ini,
+                ip_address=_ip_pemohon(request),
+            )
+            draf_dibuat.append(draf)
+
+        # Kalau pengguna sudah yakin dan tidak ada pertanyaan tersisa,
+        # transaksinya langsung disimpan.
+        if payload.confirm:
+            draf_baru: list[clarification_service.HasilDraf] = []
+            for draf in draf_dibuat:
+                if draf.perlu_klarifikasi:
+                    draf_baru.append(draf)
+                    continue
+                tersimpan = transaction_service.confirm_transaction(
+                    session,
+                    user_id=current_user.id,
+                    transaction_id=draf.transaksi.id,
+                    save=True,
+                    ip_address=_ip_pemohon(request),
+                )
+                draf_baru.append(dataclasses.replace(draf, transaksi=tersimpan))
+            draf_dibuat = draf_baru
+        session.commit()
+    except (ClarificationError, TransactionError) as exc:
+        session.rollback()
+        if isinstance(exc, ClarificationError):
+            _raise_clarification(exc)
+        _raise_http(exc)
+
+    semua_klarifikasi = tuple(item for draf in draf_dibuat for item in draf.klarifikasi)
+    perlu_klarifikasi = any(draf.perlu_klarifikasi for draf in draf_dibuat)
+    status_jawab = "needs_clarification" if perlu_klarifikasi else "ready"
+
+    peringatan: DuplicateWarningSchema | None = None
+    for draf in draf_dibuat:
+        if draf.duplikat is not None and draf.duplikat.has_duplicates:
+            peringatan = _to_duplicate_warning(draf.duplikat)
+            break
+
+    return TransactionFromTextResponse(
+        status=status_jawab,
+        status_label=DRAFT_STATUS_LABELS_ID[status_jawab],
+        message=(
+            "Ada beberapa hal yang perlu dikonfirmasi sebelum transaksi disimpan."
+            if perlu_klarifikasi
+            else "Transaksi sudah siap. Mohon konfirmasi untuk menyimpan."
+        ),
+        transaction=_to_response(draf_dibuat[0].transaksi) if draf_dibuat else None,
+        transactions=[_to_response(draf.transaksi) for draf in draf_dibuat],
+        clarifications=[_to_clarification_response(item) for item in semua_klarifikasi],
+        duplicate_warning=peringatan,
+        parts=(
+            [
+                _deskripsi_bagian(bagian.candidate)
+                for bagian in hasil.parts
+                if bagian.candidate is not None
+            ]
+            if bagian_banyak
+            else []
+        ),
+    )
+
+
+@router.get(
+    "/{transaction_id}/clarifications",
+    response_model=ClarificationListResponse,
+    summary="Daftar pertanyaan klarifikasi satu transaksi",
+)
+def list_clarifications(
+    transaction_id: str,
+    current_user: CurrentUser,
+    session: SessionDep,
+) -> ClarificationListResponse:
+    """Daftar pertanyaan klarifikasi untuk satu transaksi beserta jawabannya."""
+    try:
+        transaksi = transaction_service.get_transaction(
+            session, user_id=current_user.id, transaction_id=transaction_id
+        )
+        klarifikasi = clarification_service.daftar_klarifikasi(session, transaksi=transaksi)
+    except TransactionError as exc:
+        _raise_http(exc)
+
+    return ClarificationListResponse(
+        items=[_to_clarification_response(item) for item in klarifikasi],
+        open_count=sum(1 for item in klarifikasi if not item.is_answered),
+    )
+
+
+@router.post(
+    "/{transaction_id}/clarifications/{clarification_id}/answer",
+    response_model=ClarificationAnswerResponse,
+    summary="Jawab satu pertanyaan klarifikasi",
+)
+def answer_clarification(
+    transaction_id: str,
+    clarification_id: str,
+    payload: ClarificationAnswerRequest,
+    current_user: CurrentUser,
+    session: SessionDep,
+) -> ClarificationAnswerResponse:
+    """Simpan jawaban pengguna untuk satu pertanyaan klarifikasi.
+
+    Setelah semua pertanyaan terjawab, transaksi kembali berstatus ``draft``
+    dan bisa disimpan lewat ``POST /transactions/{id}/confirm``.
+    """
+    try:
+        hasil = clarification_service.jawab_satu_klarifikasi(
+            session,
+            user_id=current_user.id,
+            transaction_id=transaction_id,
+            clarification_id=clarification_id,
+            jawaban=payload.answer,
+        )
+        session.commit()
+    except ClarificationError as exc:
+        session.rollback()
+        _raise_clarification(exc)
+
+    target = next((item for item in hasil.klarifikasi if item.id == clarification_id), None)
+    if target is None:  # pragma: no cover - dijamin oleh service
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Pertanyaan klarifikasi tidak ditemukan.",
+        )
+
+    tersisa = sum(1 for item in hasil.klarifikasi if not item.is_answered)
+    return ClarificationAnswerResponse(
+        clarification=_to_clarification_response(target),
+        transaction=_to_response(hasil.transaksi),
+        open_count=tersisa,
+        message=(
+            "Jawaban tersimpan. Semua pertanyaan sudah terjawab, transaksi bisa disimpan."
+            if tersisa == 0
+            else "Jawaban tersimpan. Masih ada pertanyaan yang perlu dijawab."
+        ),
+    )
+
+
+@router.post(
+    "/drafts/cleanup",
+    response_model=DraftCleanupResponse,
+    summary="Bersihkan draf yang tidak pernah dikonfirmasi",
+)
+def cleanup_drafts(
+    current_user: CurrentUser,
+    session: SessionDep,
+) -> DraftCleanupResponse:
+    """Hapus draf yang sudah lama tidak pernah dikonfirmasi.
+
+    Draf seperti ini tidak pernah dihitung di dashboard, analisis, atau
+    prediksi, jadi membersihkannya tidak mengubah angka pengguna.
+    """
+    try:
+        jumlah = clarification_service.bersihkan_draf_telantar(session, user_id=current_user.id)
+        session.commit()
+    except ClarificationError as exc:
+        session.rollback()
+        _raise_clarification(exc)
+
+    return DraftCleanupResponse(
+        deleted=jumlah,
+        message=(
+            f"{jumlah} draf yang tidak pernah dikonfirmasi sudah dibersihkan."
+            if jumlah
+            else "Tidak ada draf telantar yang perlu dibersihkan."
+        ),
+    )

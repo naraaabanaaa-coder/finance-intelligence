@@ -5,7 +5,7 @@ Aturan proyek: hanya lapisan ini yang boleh menyentuh database.
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import func, or_, select
@@ -140,6 +140,63 @@ def list_saved_transactions(
         stmt = stmt.where(Transaction.account_id == account_id)
 
     stmt = stmt.order_by(Transaction.occurred_at.asc(), Transaction.id.asc())
+    return list(session.scalars(stmt))
+
+
+def list_similar_transactions(
+    session: Session,
+    *,
+    user_id: str,
+    amount_minor: int,
+    tipe: str,
+    occurred_at_utc: datetime,
+    rentang: timedelta = timedelta(hours=24),
+    exclude_id: str | None = None,
+) -> list[Transaction]:
+    """Transaksi yang mirip: jumlah sama, jenis sama, waktu dalam rentang.
+
+    Dipakai untuk mendeteksi kemungkinan duplikat. Yang dikembalikan bukan
+    penolakan — hanya daftar transaksi yang perlu diperingatkan ke pengguna.
+
+    Hanya transaksi yang benar-benar sudah disimpan yang dibandingkan:
+    berstatus ``saved`` atau ``confirmed``. Draf yang belum pernah
+    dikonfirmasi bukan transaksi sungguhan, jadi tidak dihitung sebagai
+    duplikat.
+    """
+    stmt = select(Transaction).where(
+        Transaction.user_id == user_id,
+        Transaction.amount_minor == amount_minor,
+        Transaction.type == tipe,
+        Transaction.occurred_at_utc >= occurred_at_utc - rentang,
+        Transaction.occurred_at_utc <= occurred_at_utc + rentang,
+        Transaction.status.in_((TransactionStatus.SAVED, TransactionStatus.CONFIRMED)),
+    )
+
+    if exclude_id is not None:
+        stmt = stmt.where(Transaction.id != exclude_id)
+
+    stmt = stmt.order_by(Transaction.occurred_at_utc.asc())
+    return list(session.scalars(stmt))
+
+
+def list_stale_drafts(
+    session: Session,
+    *,
+    user_id: str,
+    sebelum: datetime,
+) -> list[Transaction]:
+    """Draf yang sudah lama tidak pernah dikonfirmasi.
+
+    Yang dihitung: transaksi berstatus ``draft`` atau ``needs_clarification``
+    yang dibuat sebelum batas waktu ``sebelum``. Transaksi yang sudah
+    ``saved`` atau ``confirmed`` tidak pernah ikut — statusnya sudah final.
+    """
+    stmt = select(Transaction).where(
+        Transaction.user_id == user_id,
+        Transaction.status.in_((TransactionStatus.DRAFT, TransactionStatus.NEEDS_CLARIFICATION)),
+        Transaction.created_at < sebelum,
+    )
+    stmt = stmt.order_by(Transaction.created_at.asc())
     return list(session.scalars(stmt))
 
 

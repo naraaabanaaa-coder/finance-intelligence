@@ -91,11 +91,15 @@ Dokumentasi API otomatis tersedia di `http://127.0.0.1:8000/docs`.
 | `POST` | `/api/v1/categories/{id}/archive` | Arsipkan kategori |
 | `POST` | `/api/v1/categories/{id}/unarchive` | Kembalikan kategori dari arsip |
 | `POST` | `/api/v1/transactions/parse` | Ubah teks bebas jadi kandidat transaksi (AI) |
+| `POST` | `/api/v1/transactions/from-text` | Catat transaksi dari teks: buat draf, lalu tanyakan yang ambigu |
 | `POST` | `/api/v1/transactions` | Buat transaksi (manual) |
 | `GET` | `/api/v1/transactions` | Daftar transaksi |
 | `GET` | `/api/v1/transactions/{id}` | Detail satu transaksi |
 | `PATCH` | `/api/v1/transactions/{id}` | Ubah transaksi |
 | `POST` | `/api/v1/transactions/{id}/confirm` | Konfirmasi lalu simpan transaksi |
+| `GET` | `/api/v1/transactions/{id}/clarifications` | Daftar pertanyaan klarifikasi satu transaksi |
+| `POST` | `/api/v1/transactions/{id}/clarifications/{id}/answer` | Jawab satu pertanyaan klarifikasi |
+| `POST` | `/api/v1/transactions/drafts/cleanup` | Bersihkan draf yang tidak pernah dikonfirmasi |
 | `DELETE` | `/api/v1/transactions/{id}` | Hapus transaksi |
 | `GET` | `/api/v1/dashboard/summary` | Ringkasan keuangan |
 | `GET` | `/api/v1/dashboard/categories` | Rincian per kategori |
@@ -117,6 +121,38 @@ curl -X POST http://127.0.0.1:8000/api/v1/transactions/parse \
 Kalau `GEMINI_API_KEY` belum diisi, endpoint membalas `AI_UNAVAILABLE` dan
 menyarankan input manual. Batas pemakaian harian diatur lewat
 `LLM_MAX_REQUESTS_PER_DAY`.
+
+### Mencatat transaksi dari teks, lalu menjawab pertanyaannya
+
+`POST /api/v1/transactions/from-text` adalah jalur lengkap: teks diubah jadi
+**draf**, dan kalau ada yang ambigu aplikasi **bertanya** (jumlah, jenis,
+kategori, tanggal). Draf yang masih ada pertanyaannya berstatus
+`needs_clarification` dan **tidak pernah** ikut dihitung di dashboard.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/transactions/from-text \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: application/json" \
+  -d '{"text": "beli bakso 5000"}'
+```
+
+Jawab pertanyaannya, lalu simpan:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/transactions/<id>/clarifications/<id>/answer \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: application/json" \
+  -d '{"answer": "25000"}'
+
+curl -X POST http://127.0.0.1:8000/api/v1/transactions/<id>/confirm \
+  -H "Authorization: Bearer <access_token>"
+```
+
+Kalau teksnya memuat beberapa transaksi (misalnya `"beli bakso 5000 dan bensin
+50rb"`), jawabannya `needs_split` — kirim ulang dengan `{"split": true}` untuk
+memecahnya jadi beberapa transaksi. Dua transaksi yang mirip (jumlah dan jenis
+sama dalam 24 jam) hanya memunculkan **peringatan**, tidak diblokir: keputusan
+ada di pengguna.
 
 > ⚠️ **Soal data yang dikirim ke Gemini:** hanya kalimat transaksi yang
 > dikirim — bukan riwayat transaksi, nama, email, atau nomor rekening. Pada

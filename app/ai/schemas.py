@@ -30,6 +30,28 @@ TIPE_PENGELUARAN = "expense"
 TIPE_TIDAK_DIKETAHUI = "unknown"
 
 
+class TransactionPart(BaseModel):
+    """Satu transaksi di dalam teks yang memuat **lebih dari satu** transaksi.
+
+    Bentuknya sama dengan kandidat tunggal, hanya tanpa ``is_transaction``:
+    yang di sini sudah pasti transaksi.
+    """
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    type: str | None = Field(default=None, description="income atau expense")
+    amount_text: str | None = Field(
+        default=None,
+        description="Jumlah SEBAGAI TEKS, apa adanya seperti yang ditulis pengguna",
+    )
+    currency: str | None = Field(default="IDR", description="Kode mata uang, IDR saja")
+    category_guess: str | None = Field(default=None, description="Nama kategori dari daftar")
+    date_text: str | None = Field(default=None, description="Tanggal SEBAGAI TEKS")
+    merchant: str | None = Field(default=None, description="Toko atau penerima")
+    description: str | None = Field(default=None, description="Ringkasan singkat transaksi")
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
 class ExtractionCandidate(BaseModel):
     """Satu kandidat transaksi hasil ekstraksi AI.
 
@@ -73,9 +95,15 @@ class ExtractionCandidate(BaseModel):
         ge=0.0,
         le=1.0,
         description=(
-            "Keyakinan model (0-1). Hanya dipakai untuk mengurutkan pertanyaan "
-            "klarifikasi, BUKAN untuk decides secara otomatis."
+            "Keyainan model (0-1). Hanya dipakai untuk mengurutkan pertanyaan "
+            "klarifikasi, BUKAN untuk memutuskan secara otomatis."
         ),
+    )
+    # Kalau teks memuat lebih dari satu transaksi, semuanya dikembalikan di
+    # sini. Kolom di atas dipakai untuk kasus satu transaksi saja.
+    transactions: list[TransactionPart] = Field(
+        default_factory=list,
+        description="Semua transaksi yang ada di teks, kalau lebih dari satu",
     )
 
 
@@ -97,6 +125,22 @@ GEMINI_RESPONSE_SCHEMA: dict[str, Any] = {
         "merchant": {"type": "STRING"},
         "description": {"type": "STRING"},
         "confidence": {"type": "NUMBER"},
+        "transactions": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "type": {"type": "STRING", "enum": [TIPE_PEMASUKAN, TIPE_PENGELUARAN]},
+                    "amount_text": {"type": "STRING"},
+                    "currency": {"type": "STRING"},
+                    "category_guess": {"type": "STRING"},
+                    "date_text": {"type": "STRING"},
+                    "merchant": {"type": "STRING"},
+                    "description": {"type": "STRING"},
+                    "confidence": {"type": "NUMBER"},
+                },
+            },
+        },
     },
     "required": ["is_transaction"],
 }
@@ -108,4 +152,5 @@ __all__ = [
     "TIPE_PENGELUARAN",
     "TIPE_TIDAK_DIKETAHUI",
     "ExtractionCandidate",
+    "TransactionPart",
 ]

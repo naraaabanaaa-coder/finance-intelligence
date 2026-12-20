@@ -158,12 +158,17 @@ class ExtractionResult:
     questions: tuple[ClarificationQuestion, ...] = field(default_factory=tuple)
     raw_ai: dict[str, Any] = field(default_factory=dict)
     message: str | None = None
+    # Kalau teksnya memuat lebih dari satu transaksi, hasil per transaksi ada
+    # di sini. Statusnya ``needs_split`` — aplikasi menawarkan untuk memecah.
+    parts: tuple[ExtractionResult, ...] = field(default_factory=tuple)
 
 
 # Status hasil ekstraksi.
 STATUS_SIAP = "ready"
 STATUS_PERLU_DITANYAKAN = "needs_clarification"
 STATUS_BUKAN_TRANSAKSI = "not_a_transaction"
+# Teks memuat lebih dari satu transaksi — aplikasi menawarkan memisah.
+STATUS_PERLU_DIPISAH = "needs_split"
 
 
 class KategoriLike(Protocol):
@@ -323,6 +328,37 @@ def cocokkan_kategori(
             continue
         return item
     return None
+
+
+def pecah_kandidat(candidate: ExtractionCandidate) -> list[ExtractionCandidate]:
+    """Pecah kandidat AI yang memuat beberapa transaksi.
+
+    Kalau AI mengembalikan array ``transactions`` (teks seperti "beli bakso
+    5000 dan bensin 50rb"), setiap elemennya jadi kandidat sendiri. Dua
+    transaksi tidak pernah digabung jadi satu.
+
+    Kalau array-nya kosong, kandidat dikembalikan apa adanya.
+    """
+    bagian = candidate.transactions
+    if not bagian:
+        return [candidate]
+
+    hasil: list[ExtractionCandidate] = []
+    for item in bagian:
+        hasil.append(
+            ExtractionCandidate(
+                is_transaction=True,
+                type=item.type,
+                amount_text=item.amount_text,
+                currency=item.currency,
+                category_guess=item.category_guess,
+                date_text=item.date_text,
+                merchant=item.merchant,
+                description=item.description,
+                confidence=item.confidence,
+            )
+        )
+    return hasil
 
 
 # ---------------------------------------------------------------------------
@@ -562,8 +598,41 @@ def parse_text(
 
     pembanding = _jumlah_pembanding(session, user_id=user_id, tipe=candidate.type, today=today)
 
+    bagian = pecah_kandidat(candidate)
+
+    if len(bagian) > 1:
+        # Teks memuat beberapa transaksi. Validasi tiap bagian secara terpisah
+        # dan tawarkan memisah ke pengguna.
+        hasil_bagian: list[ExtractionResult] = []
+        for item in bagian:
+            pembanding_bagian = _jumlah_pembanding(
+                session, user_id=user_id, tipe=item.type, today=today
+            )
+            hasil_bagian.append(
+                validasi_kandidat(
+                    item,
+                    kategori=kategori,
+                    today=today,
+                    timezone=timezone,
+                    jumlah_pembanding=pembanding_bagian,
+                )
+            )
+        return ExtractionResult(
+            status=STATUS_PERLU_DIPISAH,
+            parts=tuple(hasil_bagian),
+            raw_ai=candidate.model_dump(exclude_none=True),
+            message=(
+                "Teks ini memuat beberapa transaksi. "
+                "Mohon izinkan memisahkannya supaya tiap transaksi dicatat sendiri."
+            ),
+        )
+
+    tunggal = bagian[0]
+    if tunggal is not candidate:
+        pembanding = _jumlah_pembanding(session, user_id=user_id, tipe=tunggal.type, today=today)
+
     return validasi_kandidat(
-        candidate,
+        tunggal,
         kategori=kategori,
         today=today,
         timezone=timezone,
@@ -642,6 +711,7 @@ def _error_dari_ai(exc: AIError) -> ExtractionError:
 __all__ = [
     "ENTITAS_AI",
     "STATUS_BUKAN_TRANSAKSI",
+    "STATUS_PERLU_DIPISAH",
     "STATUS_PERLU_DITANYAKAN",
     "STATUS_SIAP",
     "AIExtractor",
@@ -654,6 +724,7 @@ __all__ = [
     "catat_permintaan_ai",
     "cocokkan_kategori",
     "hitung_permintaan_hari_ini",
+    "pecah_kandidat",
     "periksa_batas_harian",
     "parse_date_text",
     "parse_text",

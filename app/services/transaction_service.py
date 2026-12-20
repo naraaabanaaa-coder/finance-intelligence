@@ -144,6 +144,16 @@ def _hitung_waktu(occurred_at: datetime, nama_zona: str) -> tuple[datetime, date
     return lokal.replace(tzinfo=None), utc.replace(tzinfo=None)
 
 
+def hitung_waktu_transaksi(occurred_at: datetime, nama_zona: str) -> tuple[datetime, datetime]:
+    """Ubah waktu transaksi menjadi (waktu lokal, waktu UTC).
+
+    Dibuka sebagai fungsi publik karena modul lain (misalnya
+    ``clarification_service``) juga perlu menyimpan waktu transaksi dengan
+    aturan yang sama.
+    """
+    return _hitung_waktu(occurred_at, nama_zona)
+
+
 def _periksa_akun(session: Session, *, user_id: str, account_id: str) -> None:
     """Pastikan akun milik pengguna dan belum diarsipkan."""
     akun = account_repository.get_account(session, user_id=user_id, account_id=account_id)
@@ -166,6 +176,11 @@ def _periksa_kategori(
     kategori = category_repository.get_category(session, user_id=user_id, category_id=category_id)
     if kategori is None:
         raise _not_found("Kategori tidak ditemukan.")
+    if tipe not in TransactionType.ALL:
+        # Jenis transaksinya belum diketahui (draf yang masih perlu
+        # klarifikasi). Kategorinya sudah dipastikan milik pengguna; kecocokan
+        # jenisnya diperiksa lagi saat pengguna menjawab jenis transaksi.
+        return
     if kategori.kind != tipe:
         raise TransactionError(
             "Kategori harus cocok dengan jenis transaksi (pemasukan atau pengeluaran)."
@@ -264,14 +279,24 @@ def create_transaction(
     confirm: bool = False,
     idempotency_key: str | None = None,
     ip_address: str | None = None,
+    status: str | None = None,
+    izinkan_tidak_lengkap: bool = False,
 ) -> tuple[Transaction, bool]:
     """Buat transaksi milik pengguna.
 
     Mengembalikan (transaksi, dibuat_baru). ``dibuat_baru`` False berarti
     permintaan ini adalah pengulangan dengan kunci idempotensi yang sama, jadi
     transaksi yang sudah ada dikembalikan tanpa membuat yang baru.
+
+    ``status`` dipakai untuk transaksi yang perlu klarifikasi
+    (``needs_clarification``). ``izinkan_tidak_lengkap`` dipakai untuk draf
+    seperti itu: jawabannya belum tahu semua, jadi jumlah boleh 0 dan jenis
+    boleh ``unknown``. Draf semacam itu **tidak pernah** dihitung di
+    dashboard, analisis, atau prediksi — hanya transaksi ``saved`` yang
+    dihitung.
     """
-    _periksa_jumlah(amount_minor)
+    if not izinkan_tidak_lengkap:
+        _periksa_jumlah(amount_minor)
 
     nama_zona = (timezone or timezone_pengguna or ZONA_WAKTU_DEFAULT).strip()
     waktu_lokal, waktu_utc = _hitung_waktu(occurred_at, nama_zona)
@@ -309,7 +334,10 @@ def create_transaction(
                 "Kunci idempotensi ini sudah dipakai untuk permintaan dengan isi yang berbeda."
             )
 
-    status = TransactionStatus.SAVED if confirm else TransactionStatus.DRAFT
+    if status is None:
+        status = TransactionStatus.SAVED if confirm else TransactionStatus.DRAFT
+    elif status not in TransactionStatus.ALL:
+        raise TransactionError("Status transaksi tidak dikenal.")
 
     transaksi = transaction_repository.create_transaction(
         session,
@@ -503,6 +531,8 @@ def confirm_transaction(
 
     # Validasi ulang: kalau datanya sudah tidak masuk akal, jangan disimpan.
     _periksa_jumlah(transaksi.amount_minor)
+    if transaksi.type not in TransactionType.ALL:
+        raise _konflik("Jenis transaksi belum diisi. Mohon jawab pertanyaan klarifikasinya dulu.")
     _periksa_akun(session, user_id=user_id, account_id=transaksi.account_id)
     _periksa_kategori(
         session,

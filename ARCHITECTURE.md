@@ -416,7 +416,7 @@ Indeks: `user_id`, `(user_id, occurred_at)`, `(user_id, status)`, `(user_id, cat
 | `id` | PK | |
 | `transaction_id` | FK → `transactions.id`, NOT NULL | Transaksi yang sedang dibahas |
 | `user_id` | FK → `users.id`, NOT NULL | Pemilik |
-| `field` | VARCHAR(30), NOT NULL | Bagian yang ambigu: `amount`, `type`, `category`, `date`, `account` |
+| `field` | VARCHAR(30), NOT NULL | Bagian yang ambigu: `amount`, `type`, `category`, `date`, `account`, `duplicate` |
 | `question` | TEXT, NOT NULL | Pertanyaan yang ditampilkan ke pengguna |
 | `options` | JSON/TEXT, NULL | Pilihan jawaban yang disiapkan aplikasi |
 | `answer` | TEXT, NULL | Jawaban pengguna (kosong = belum dijawab) |
@@ -424,6 +424,10 @@ Indeks: `user_id`, `(user_id, occurred_at)`, `(user_id, status)`, `(user_id, cat
 | `created_at` | TIMESTAMP (UTC) | |
 
 Indeks: `transaction_id`, `(user_id, answered_at)`.
+
+Catatan: `field = "duplicate"` bukan bagian data, tapi **keputusan pengguna**
+("ini transaksi baru, bukan duplikat"). Punya jawaban `ya`/`tidak`. Tetap
+peringatan, bukan penolakan: transaksi tetap boleh disimpan setelah dijawab.
 
 #### `recurring_rules` — transaksi berulang (gaji, sewa, langganan)
 
@@ -638,6 +642,7 @@ Perhatikan: `balance_minor` **dihitung backend**, tidak disimpan. Aplikasi tidak
 | Method | Alamat | Fungsi |
 |---|---|---|
 | `POST` | `/api/v1/transactions/parse` | **Kirim teks bebas → dapat kandidat** (belum disimpan) |
+| `POST` | `/api/v1/transactions/from-text` | **Kirim teks bebas → dapat draf** + daftar pertanyaan klarifikasi (Tahap 10) |
 | `POST` | `/api/v1/transactions/transcribe` | **Kirim audio → dapat teks** (belum diproses) |
 | `POST` | `/api/v1/transactions` | Simpan transaksi (setelah dikonfirmasi pengguna) |
 | `GET` | `/api/v1/transactions` | Daftar transaksi dengan filter & paginasi |
@@ -645,6 +650,9 @@ Perhatikan: `balance_minor` **dihitung backend**, tidak disimpan. Aplikasi tidak
 | `PATCH` | `/api/v1/transactions/{id}` | Ubah transaksi yang sudah tersimpan |
 | `DELETE` | `/api/v1/transactions/{id}` | Hapus transaksi |
 | `POST` | `/api/v1/transactions/{id}/confirm` | Konfirmasi transaksi berstatus `draft` |
+| `GET` | `/api/v1/transactions/{id}/clarifications` | Daftar pertanyaan klarifikasi satu transaksi |
+| `POST` | `/api/v1/transactions/{id}/clarifications/{clarification_id}/answer` | Jawab satu pertanyaan klarifikasi |
+| `POST` | `/api/v1/transactions/drafts/cleanup` | Bersihkan draf yang tidak pernah dikonfirmasi |
 
 Filter yang direncanakan untuk `GET /transactions`: `from`, `to`, `type`, `category_id`, `account_id`, `status`, `q` (pencarian teks), `limit`, `offset`.
 
@@ -717,6 +725,44 @@ Jawaban — AI sedang tidak bisa dipakai (aplikasi tetap jalan):
   "fallback": "manual_entry"
 }
 ```
+
+#### Contoh: `POST /transactions/from-text`
+
+Permintaan:
+
+```json
+{ "text": "beli bakso 5000" }
+```
+
+Jawaban — ada yang perlu ditanyakan (draf, **belum** dihitung di dashboard):
+
+```json
+{
+  "status": "needs_clarification",
+  "status_label": "Perlu jawaban",
+  "transaction": { "id": "t_01H...", "status": "needs_clarification", "is_counted": false },
+  "transactions": [],
+  "clarifications": [
+    {
+      "id": "cl_01H...",
+      "field": "category",
+      "field_label": "Kategori",
+      "question": "Transaksi ini masuk kategori apa?",
+      "options": [{ "id": "c_makanan", "label": "Makanan & Minuman" }],
+      "answer": null,
+      "answered_at": null,
+      "is_answered": false
+    }
+  ],
+  "duplicate_warning": null,
+  "parts": []
+}
+```
+
+Catatan: `status` pada endpoint ini adalah **status alur draf** — `ready`,
+`needs_clarification`, `needs_split`, atau `not_a_transaction`. Teks yang memuat
+lebih dari satu transaksi dijawab `needs_split`; kirim ulang dengan
+`{"text": "...", "split": true}` untuk memecahnya.
 
 #### Contoh: `POST /transactions`
 
