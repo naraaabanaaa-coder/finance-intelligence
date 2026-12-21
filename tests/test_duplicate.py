@@ -234,3 +234,43 @@ def test_pengguna_tetap_bisa_menyimpan_walau_ada_duplikat(client: TestClient) ->
     assert pertama["status"] == TransactionStatus.SAVED
     assert kedua["status"] == TransactionStatus.SAVED
     assert pertama["id"] != kedua["id"]
+
+
+def test_endpoint_konfirmasi_membawa_peringatan_duplikat(client: TestClient) -> None:
+    """Konfirmasi transaksi mirip tetap berhasil, tapi-warning-nya ikut dikirim."""
+    pengguna = _daftar(client)
+    token = pengguna["access_token"]
+    akun = _buat_akun(client, token)
+
+    _buat_transaksi(client, token, akun, amount_minor=5000)
+    draf = _buat_transaksi(client, token, akun, amount_minor=5000, confirm=False)
+
+    konfirmasi = client.post(
+        f"/api/v1/transactions/{draf['id']}/confirm", headers=_header(token)
+    )
+    assert konfirmasi.status_code == 200, konfirmasi.text
+    body = konfirmasi.json()
+
+    # Tetap tersimpan: duplikat itu peringatan, bukan penolakan.
+    assert body["status"] == TransactionStatus.SAVED
+    assert body["duplicate_warning"] is not None
+    assert body["duplicate_warning"]["has_duplicate"] is True
+    assert len(body["duplicate_warning"]["matches"]) == 1
+
+
+def test_endpoint_konfirmasi_tanpa_duplikat_tidak_ada_peringatan(client: TestClient) -> None:
+    """Transaksi tunggal tidak membawa peringatan duplikat."""
+    pengguna = _daftar(client)
+    token = pengguna["access_token"]
+    akun = _buat_akun(client, token)
+
+    draf = _buat_transaksi(client, token, akun, amount_minor=5000, confirm=False)
+
+    konfirmasi = client.post(
+        f"/api/v1/transactions/{draf['id']}/confirm", headers=_header(token)
+    )
+    assert konfirmasi.status_code == 200, konfirmasi.text
+    peringatan = konfirmasi.json()["duplicate_warning"]
+    assert peringatan is not None
+    assert peringatan["has_duplicate"] is False
+    assert peringatan["matches"] == []

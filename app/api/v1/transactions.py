@@ -418,6 +418,10 @@ def confirm_transaction(
     Tanpa body, transaksi langsung berstatus ``saved`` dan mulai dihitung.
     Dengan body ``{"save": false}``, statusnya ``confirmed`` — sudah
     disetujui pengguna, tapi belum dihitung sampai disimpan.
+
+    Kalau ada transaksi lain yang mirip, jawabannya tetap berhasil — hanya
+    ada peringatan duplikat di ``duplicate_warning``. Penolakan otomatis
+    sengaja tidak dilakukan: keputusan ada di pengguna.
     """
     simpan = True if payload is None else payload.save
 
@@ -434,7 +438,18 @@ def confirm_transaction(
         session.rollback()
         _raise_http(exc)
 
-    return _to_response(transaksi)
+    peringatan = duplicate_service.warning_duplikat(
+        session,
+        user_id=current_user.id,
+        amount_minor=transaksi.amount_minor,
+        tipe=transaksi.type,
+        occurred_at_utc=transaksi.occurred_at_utc,
+        exclude_transaction_id=transaksi.id,
+    )
+
+    jawaban = _to_response(transaksi)
+    jawaban.duplicate_warning = _to_duplicate_warning(peringatan)
+    return jawaban
 
 
 @router.delete(

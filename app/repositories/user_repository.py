@@ -37,6 +37,16 @@ def get_user_by_email(session: Session, email: str) -> User | None:
     return session.scalars(stmt).first()
 
 
+def list_users(session: Session, *, limit: int = 1000) -> list[User]:
+    """Daftar semua pengguna.
+
+    Dipakai perintah perawatan (misalnya membersihkan draf telantar) yang
+    perlu berjalan untuk semua pengguna, bukan cuma satu.
+    """
+    stmt = select(User).order_by(User.created_at.asc()).limit(limit)
+    return list(session.scalars(stmt))
+
+
 def create_user(
     session: Session,
     *,

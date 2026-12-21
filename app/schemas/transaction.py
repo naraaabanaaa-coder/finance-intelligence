@@ -14,6 +14,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.duplicate import DuplicateWarningSchema
+
 
 class TransactionType(StrEnum):
     """Jenis transaksi: pemasukan atau pengeluaran."""
@@ -139,6 +141,10 @@ class TransactionResponse(BaseModel):
     category: TransactionRef | None
     created_at: datetime
     updated_at: datetime
+    duplicate_warning: DuplicateWarningSchema | None = Field(
+        default=None,
+        description="Peringatan kemungkinan duplikat. Peringatan, bukan penolakan.",
+    )
 
 
 class TransactionListResponse(BaseModel):

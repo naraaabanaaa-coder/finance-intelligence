@@ -544,6 +544,11 @@ def confirm_transaction(
     if transaksi.status == TransactionStatus.NEEDS_CLARIFICATION:
         raise _konflik("Transaksi ini masih perlu dijawab lebih dulu sebelum bisa disimpan.")
 
+    if any(not item.is_answered for item in transaksi.clarifications):
+        # Masih ada pertanyaan klarifikasi yang belum dijawab. Satu transaksi
+        # tidak boleh tersimpan tanpa jawaban pengguna.
+        raise _konflik("Transaksi ini masih perlu dijawab lebih dulu sebelum bisa disimpan.")
+
     # Validasi ulang: kalau datanya sudah tidak masuk akal, jangan disimpan.
     _periksa_jumlah(transaksi.amount_minor)
     if transaksi.type not in TransactionType.ALL:

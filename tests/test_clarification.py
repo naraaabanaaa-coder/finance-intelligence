@@ -690,3 +690,45 @@ def test_jawaban_duplikat_tidak_mencegah_konfirmasi(client: TestClient, ai_palsu
 
     konfirmasi = client.post(f"/api/v1/transactions/{tx_id}/confirm", headers=_header(token))
     assert konfirmasi.status_code == 409
+
+
+def test_draf_dengan_pertanyaan_yang_tidak_terjawab_tidak_bisa_disimpan(
+    client: TestClient, ai_palsu: Any, session: Session
+) -> None:
+    """ Status ``draft`` pun tidak cukup: pertanyaan yang belum terjawab tetap menahan.
+
+    Pengaman lapis dua: ``needs_clarification`` obviously ditolak, tapi kalau
+    statusnya dipaksa jadi ``draft`` sementara masih ada pertanyaan yang
+    belum terjawab, transaksi tetap tidak boleh tersimpan.
+    """
+    ai_palsu.hasil = _hasil(
+        _kandidat(category_id=None),
+        (extraction_service.ClarificationQuestion("category_id", "Pilih kategori"),),
+    )
+
+    pengguna = _daftar(client)
+    token = pengguna["access_token"]
+    _buat_akun(client, token)
+
+    dibuat = client.post(
+        "/api/v1/transactions/from-text",
+        headers=_header(token),
+        json={"text": "beli bakso 5000"},
+    )
+    assert dibuat.status_code == 200, dibuat.text
+    transaction_id = dibuat.json()["transaction"]["id"]
+
+    # Paksa statusnya jadi draft, tapi pertahankan pertanyaannya.
+    session.query(Transaction).filter_by(id=transaction_id).update(
+        {"status": TransactionStatus.DRAFT}
+    )
+    session.commit()
+
+    konfirmasi = client.post(
+        f"/api/v1/transactions/{transaction_id}/confirm", headers=_header(token)
+    )
+    assert konfirmasi.status_code == 409, konfirmasi.text
+
+    # Dan transaksinya masih ada — bukan dihapus diam-diam.
+    masih_ada = client.get(f"/api/v1/transactions/{transaction_id}", headers=_header(token))
+    assert masih_ada.status_code == 200
