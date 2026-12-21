@@ -3,10 +3,22 @@ import 'package:finance_intelligence/core/errors/api_error.dart';
 import 'package:finance_intelligence/data/auth/auth_repository.dart';
 import 'package:finance_intelligence/data/models/user.dart';
 import 'package:finance_intelligence/features/auth/auth_controller.dart';
+import 'package:finance_intelligence/features/input/dashboard_refresh_notifier.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'support/fakes.dart';
+
 class _MockAuthRepository extends Mock implements AuthRepository {}
+
+FinanceIntelligenceApp _buildApp(AuthController controller) {
+  return FinanceIntelligenceApp(
+    authController: controller,
+    transactionRepository: FakeTransactionRepository(),
+    refreshNotifier: DashboardRefreshNotifier(),
+    voiceRecorderFactory: FakeVoiceRecorder.new,
+  );
+}
 
 void main() {
   late _MockAuthRepository repository;
@@ -23,7 +35,7 @@ void main() {
     when(() => repository.hasStoredSession()).thenAnswer((_) async => false);
     await controller.restoreSession();
 
-    await tester.pumpWidget(FinanceIntelligenceApp(authController: controller));
+    await tester.pumpWidget(_buildApp(controller));
     await tester.pumpAndSettle();
 
     expect(find.text('Finance Intelligence'), findsOneWidget);
@@ -47,7 +59,7 @@ void main() {
     );
     await controller.restoreSession();
 
-    await tester.pumpWidget(FinanceIntelligenceApp(authController: controller));
+    await tester.pumpWidget(_buildApp(controller));
     await tester.pumpAndSettle();
 
     expect(find.text('Tidak dapat terhubung ke server.'), findsOneWidget);
@@ -86,7 +98,7 @@ void main() {
       password: 'sandi-panjang-123',
     );
 
-    await tester.pumpWidget(FinanceIntelligenceApp(authController: controller));
+    await tester.pumpWidget(_buildApp(controller));
     await tester.pumpAndSettle();
 
     expect(find.text('Halo, Budi'), findsOneWidget);

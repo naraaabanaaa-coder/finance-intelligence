@@ -1,12 +1,23 @@
+import 'package:finance_intelligence/data/transactions/transaction_repository.dart';
+import 'package:finance_intelligence/data/voice/voice_recorder.dart';
 import 'package:finance_intelligence/features/auth/auth_controller.dart';
 import 'package:finance_intelligence/features/auth/login_screen.dart';
 import 'package:finance_intelligence/features/auth/register_screen.dart';
 import 'package:finance_intelligence/features/home/home_screen.dart';
+import 'package:finance_intelligence/features/input/dashboard_refresh_notifier.dart';
+import 'package:finance_intelligence/features/input/transaction_input_controller.dart';
+import 'package:finance_intelligence/features/input/transaction_input_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 /// Konfigurasi navigasi `go_router` dengan redirect otomatis berbasis sesi.
-GoRouter createAppRouter(AuthController authController) {
+GoRouter createAppRouter(
+  AuthController authController, {
+  required TransactionRepository transactionRepository,
+  required DashboardRefreshNotifier refreshNotifier,
+  required VoiceRecorder Function() voiceRecorderFactory,
+}) {
   return GoRouter(
     initialLocation: '/splash',
     refreshListenable: authController,
@@ -47,6 +58,17 @@ GoRouter createAppRouter(AuthController authController) {
       GoRoute(
         path: '/home',
         builder: (context, state) => const HomeScreen(),
+      ),
+      GoRoute(
+        path: '/input',
+        builder: (context, state) => ChangeNotifierProvider<TransactionInputController>(
+          create: (_) => TransactionInputController(
+            repository: transactionRepository,
+            voiceRecorder: voiceRecorderFactory(),
+            refreshNotifier: refreshNotifier,
+          ),
+          child: const TransactionInputScreen(),
+        ),
       ),
     ],
   );

@@ -30,6 +30,8 @@ class ApiException implements Exception {
 
   bool get isUnauthorized => statusCode == 401 || code == 'UNAUTHORIZED';
   bool get isNetworkError => code == 'NETWORK_ERROR';
+  bool get isAiUnavailable => statusCode == 503 || code == 'AI_UNAVAILABLE';
+  bool get isRateLimited => statusCode == 429 || code == 'RATE_LIMITED';
 
   factory ApiException.fromDioException(DioException error) {
     final response = error.response;

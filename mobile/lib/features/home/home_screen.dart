@@ -1,4 +1,5 @@
 import 'package:finance_intelligence/features/auth/auth_controller.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -69,6 +70,12 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () => context.push('/input'),
+              icon: const Icon(Icons.add),
+              label: const Text('Catat Transaksi'),
+            ),
+            const SizedBox(height: 16),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(20),
@@ -95,8 +102,8 @@ class HomeScreen extends StatelessWidget {
                     const SizedBox(height: 10),
                     Text(
                       'Sesi Anda tersimpan dengan aman di perangkat. '
-                      'Fitur input transaksi teks & suara akan hadir pada Tahap 13, '
-                      'diikuti dashboard & grafik pada Tahap 14.',
+                      'Catat transaksi lewat teks atau suara, lalu konfirmasi '
+                      'sebelum disimpan. Dashboard & grafik hadir pada Tahap 14.',
                       style: textTheme.bodyMedium?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                         height: 1.4,
