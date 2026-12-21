@@ -42,7 +42,7 @@ Setiap tahap dirancang supaya:
 | 8 | Endpoint dashboard | ✅ Selesai | `c487ecc` |
 | 9 | Lapisan AI ekstraksi | ✅ Selesai | `f953d3c` |
 | 10 | Klarifikasi, konfirmasi, duplikat | ✅ Selesai | `723ad67` |
-| 11 | Suara ke teks (STT lokal) | ✅ Selesai | menyusul |
+| 11 | Suara ke teks (STT lokal) | ✅ Selesai | `10f9bfd` |
 | 12 | Kerangka aplikasi Flutter | ⬜ Belum | — |
 | 13 | Flutter: input transaksi | ⬜ Belum | — |
 | 14 | Flutter: dashboard & grafik | ⬜ Belum | — |
@@ -603,7 +603,7 @@ mypy
 
 ## Tahap 11 — Suara ke teks (STT lokal) ✅
 
-**Status:** Selesai — commit (lihat riwayat git) "Tahap 11: transkripsi suara lokal dengan faster-whisper"
+**Status:** Selesai — commit `10f9bfd` "Tahap 11: transkripsi suara lokal dengan faster-whisper"
 
 **Tujuan:** Pengguna bisa mencatat transaksi dengan berbicara bahasa Indonesia, diproses di komputer sendiri tanpa biaya dan tanpa internet.
 
