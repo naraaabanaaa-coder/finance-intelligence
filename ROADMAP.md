@@ -43,8 +43,8 @@ Setiap tahap dirancang supaya:
 | 9 | Lapisan AI ekstraksi | ✅ Selesai | `f953d3c` |
 | 10 | Klarifikasi, konfirmasi, duplikat | ✅ Selesai | `723ad67` |
 | 11 | Suara ke teks (STT lokal) | ✅ Selesai | `10f9bfd` |
-| 12 | Kerangka aplikasi Flutter | ✅ Selesai | (lihat riwayat git) |
-| 13 | Flutter: input transaksi | ⬜ Belum | — |
+| 12 | Kerangka aplikasi Flutter | ✅ Selesai | `9ecb382` |
+| 13 | Flutter: input transaksi | ✅ Selesai | `008bceb` |
 | 14 | Flutter: dashboard & grafik | ⬜ Belum | — |
 | 15 | Analisis pengeluaran | ⬜ Belum | — |
 | 16 | Prediksi arus kas | ⬜ Belum | — |
@@ -719,9 +719,18 @@ flutter test
 
 ---
 
-## Tahap 13 — Flutter: input transaksi (teks & suara) ⬜
+## Tahap 13 — Flutter: input transaksi (teks & suara) ✅
+
+**Status:** Selesai — commit `008bceb` "Tahap 13: input transaksi pintar teks dan suara"
 
 **Tujuan:** Modul inti ke-4 selesai: pengguna mencatat transaksi dengan mengetik atau berbicara, lalu mengonfirmasi.
+
+**Catatan teknis:**
+- Route `/input` dibuat di `app_router.dart`; `TransactionInputController` dibuat baru tiap kali layar dibuka, jadi alur lama tidak bocor ke transaksi berikutnya.
+- Semua panggilan backend lewat `TransactionRepository` (`mobile/lib/data/transactions/transaction_repository.dart`): akun, kategori, transkripsi, `from-text`, klarifikasi, konfirmasi, hapus draf, ringkasan dashboard.
+- Tes memakai `mocktail`; tiruan ada di `mobile/test/support/fakes.dart`.
+- `flutter analyze` bersih, `flutter test` lulus (27 tes).
+- Penting: di tes harus pakai `package:material_ui/material_ui.dart` (bukan `package:flutter/material.dart`) — kalau dicampur, `MaterialLocalizations` tidak ditemukan dan widget gagal build.
 
 **Lingkup:**
 - Layar input teks.
@@ -746,15 +755,15 @@ flutter run
 **Hasil yang diharapkan:** Alur lengkap dari ucapan/ketikan sampai transaksi tersimpan, seluruhnya lewat konfirmasi pengguna.
 
 **Kriteria terima:**
-- [ ] `"beli bakso 5000"` diketik → kandidat muncul → dikonfirmasi → tersimpan
-- [ ] Transaksi **tidak bisa** tersimpan tanpa menekan tombol konfirmasi
-- [ ] Jumlah selalu tampil terformat rupiah (`Rp 5.000`), bukan `5000` mentah
-- [ ] Saat AI tidak tersedia, muncul tawaran input manual — aplikasi tidak macet
-- [ ] Saat klarifikasi diminta, pengguna bisa menjawab tanpa kehilangan data yang sudah diisi
-- [ ] Peringatan duplikat muncul, tetapi pengguna tetap bisa melanjutkan
-- [ ] Izin mikrofon ditolak → aplikasi tetap bisa dipakai dengan input teks
-- [ ] Setelah tersimpan, dashboard ikut diperbarui
-- [ ] `flutter analyze` bersih, `flutter test` lulus
+- [x] `"beli bakso 5000"` diketik → kandidat muncul → dikonfirmasi → tersimpan
+- [x] Transaksi **tidak bisa** tersimpan tanpa menekan tombol konfirmasi
+- [x] Jumlah selalu tampil terformat rupiah (`Rp 5.000`), bukan `5000` mentah
+- [x] Saat AI tidak tersedia, muncul tawaran input manual — aplikasi tidak macet
+- [x] Saat klarifikasi diminta, pengguna bisa menjawab tanpa kehilangan data yang sudah diisi
+- [x] Peringatan duplikat muncul, tetapi pengguna tetap bisa melanjutkan
+- [x] Izin mikrofon ditolak → aplikasi tetap bisa dipakai dengan input teks
+- [x] Setelah tersimpan, dashboard ikut diperbarui
+- [x] `flutter analyze` bersih, `flutter test` lulus
 
 **Pesan commit:** `Tahap 13: input transaksi pintar teks dan suara`
 
