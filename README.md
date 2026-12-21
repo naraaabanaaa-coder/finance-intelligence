@@ -103,7 +103,7 @@ Dokumentasi API otomatis tersedia di `http://127.0.0.1:8000/docs`.
 | `POST` | `/api/v1/transactions/drafts/cleanup` | Bersihkan draf yang tidak pernah dikonfirmasi |
 | `DELETE` | `/api/v1/transactions/{id}` | Hapus transaksi |
 | `GET` | `/api/v1/dashboard/summary` | Ringkasan keuangan |
-| `GET` | `/api/v1/dashboard/categories` | Rincian per kategori |
+| `GET` | `/api/v1/dashboard/by-category` | Rincian per kategori |
 | `GET` | `/api/v1/dashboard/trend` | Tren keuangan |
 
 ### Memakai ekstraksi AI

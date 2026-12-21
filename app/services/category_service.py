@@ -51,6 +51,9 @@ def list_categories(
     offset: int = 0,
 ) -> tuple[list[Category], int]:
     """Daftar kategori milik pengguna, beserta jumlah totalnya."""
+    if kind is not None and kind not in {CategoryKind.INCOME.value, CategoryKind.EXPENSE.value}:
+        raise CategoryError("Jenis kategori harus 'income' atau 'expense'.")
+
     kategori = category_repository.list_categories(
         session,
         user_id=user_id,

@@ -18,6 +18,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorCode
@@ -339,28 +340,42 @@ def create_transaction(
     elif status not in TransactionStatus.ALL:
         raise TransactionError("Status transaksi tidak dikenal.")
 
-    transaksi = transaction_repository.create_transaction(
-        session,
-        data={
-            "user_id": user_id,
-            "account_id": account_id,
-            "category_id": category_id,
-            "type": tipe,
-            "amount_minor": amount_minor,
-            "currency": currency.upper(),
-            "occurred_at": waktu_lokal,
-            "occurred_at_utc": waktu_utc,
-            "timezone": nama_zona,
-            "description": description,
-            "merchant": merchant,
-            "raw_input": raw_input,
-            "input_method": input_method,
-            "status": status,
-            "confirmed_at": utcnow() if confirm else None,
-            "idempotency_key": kunci,
-            "idempotency_fingerprint": sidik_jari if kunci is not None else None,
-        },
-    )
+    try:
+        transaksi = transaction_repository.create_transaction(
+            session,
+            data={
+                "user_id": user_id,
+                "account_id": account_id,
+                "category_id": category_id,
+                "type": tipe,
+                "amount_minor": amount_minor,
+                "currency": currency.upper(),
+                "occurred_at": waktu_lokal,
+                "occurred_at_utc": waktu_utc,
+                "timezone": nama_zona,
+                "description": description,
+                "merchant": merchant,
+                "raw_input": raw_input,
+                "input_method": input_method,
+                "status": status,
+                "confirmed_at": utcnow() if confirm else None,
+                "idempotency_key": kunci,
+                "idempotency_fingerprint": sidik_jari if kunci is not None else None,
+            },
+        )
+    except IntegrityError as exc:
+        session.rollback()
+        if kunci is not None:
+            ada = transaction_repository.get_transaction_by_idempotency_key(
+                session, user_id=user_id, idempotency_key=kunci
+            )
+            if ada is not None:
+                if ada.idempotency_fingerprint == sidik_jari:
+                    return ada, False
+                raise _konflik(
+                    "Kunci idempotensi ini sudah dipakai untuk permintaan dengan isi yang berbeda."
+                ) from exc
+        raise _konflik("Transaksi ini bentrok dengan data yang sudah ada.") from exc
 
     _catat_audit(
         session,
@@ -471,7 +486,7 @@ def update_transaction(
     # Kategori yang berlaku setelah perubahan. Kalau kategorinya tidak dikirim,
     # kategori lama yang dipakai — dan jenisnya harus tetap cocok.
     kategori_efektif = category_id if category_id is not None else transaksi.category_id
-    if kategori_efektif != transaksi.category_id or tipe != transaksi.type:
+    if kategori_efektif != transaksi.category_id or (tipe is not None and tipe != transaksi.type):
         _periksa_kategori(session, user_id=user_id, category_id=kategori_efektif, tipe=tipe_baru)
         if kategori_efektif != transaksi.category_id:
             perubahan["category_id"] = kategori_efektif

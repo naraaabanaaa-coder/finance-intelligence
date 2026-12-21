@@ -309,8 +309,10 @@ def jawab_klarifikasi(
         if item.field not in jawaban:
             continue
         nilai = jawaban[item.field]
-        _terapkan_jawaban(item.field, nilai, transaksi, perubahan, session, user_id=user_id)
-        item.answer = nilai
+        nilai_tersimpan = _terapkan_jawaban(
+            item.field, nilai, transaksi, perubahan, session, user_id=user_id
+        )
+        item.answer = nilai_tersimpan
         item.answered_at = datetime.now(UTC)
         terjawab += 1
 
@@ -323,9 +325,15 @@ def jawab_klarifikasi(
 
     transaksi = _terapkan_perubahan(session, transaksi, perubahan)
 
-    # Kalau semua pertanyaan sudah terjawab, transaksi siap dikonfirmasi.
+    # Kalau semua pertanyaan sudah terjawab dan tidak ditolak sebagai duplikat,
+    # transaksi siap dikonfirmasi.
     sisanya = [item for item in klarifikasi if not item.is_answered]
-    if not sisanya and transaksi.status == TransactionStatus.NEEDS_CLARIFICATION:
+
+    if (
+        not sisanya
+        and transaksi.status == TransactionStatus.NEEDS_CLARIFICATION
+        and not _duplikat_ditolak(klarifikasi)
+    ):
         transaksi = transaction_repository.update_transaction(
             session, transaksi, data={"status": TransactionStatus.DRAFT}
         )
@@ -374,14 +382,20 @@ def jawab_satu_klarifikasi(
         )
 
     perubahan: dict[str, Any] = {}
-    _terapkan_jawaban(target.field, jawaban, transaksi, perubahan, session, user_id=user_id)
-    target.answer = jawaban
+    jawaban_tersimpan = _terapkan_jawaban(
+        target.field, jawaban, transaksi, perubahan, session, user_id=user_id
+    )
+    target.answer = jawaban_tersimpan
     target.answered_at = datetime.now(UTC)
 
     transaksi = _terapkan_perubahan(session, transaksi, perubahan)
 
     sisanya = [item for item in klarifikasi if not item.is_answered]
-    if not sisanya and transaksi.status == TransactionStatus.NEEDS_CLARIFICATION:
+    if (
+        not sisanya
+        and transaksi.status == TransactionStatus.NEEDS_CLARIFICATION
+        and not _duplikat_ditolak(klarifikasi)
+    ):
         transaksi = transaction_repository.update_transaction(
             session, transaksi, data={"status": TransactionStatus.DRAFT}
         )
@@ -399,6 +413,20 @@ def _terapkan_perubahan(
     return transaction_repository.update_transaction(session, transaksi, data=perubahan)
 
 
+def _duplikat_ditolak(klarifikasi: tuple[Clarification, ...]) -> bool:
+    """True kalau pengguna menjawab 'tidak' pada pertanyaan kemungkinan duplikat."""
+    return any(
+        item.field == ClarificationField.DUPLICATE
+        and (item.answer or "").strip().lower() == "tidak"
+        for item in klarifikasi
+    )
+
+
+def _tanggal_pengguna(nama_zona: str) -> date:
+    """Tanggal hari ini di zona waktu pengguna."""
+    return datetime.now(_zona(nama_zona)).date()
+
+
 def _terapkan_jawaban(
     nama_field: str,
     nilai: str,
@@ -407,15 +435,15 @@ def _terapkan_jawaban(
     session: Session,
     *,
     user_id: str,
-) -> None:
-    """Ubah satu jawaban menjadi perubahan pada transaksi."""
+) -> str:
+    """Ubah satu jawaban menjadi perubahan pada transaksi dan kembalikan nilai baku."""
     if nama_field == ClarificationField.AMOUNT:
         try:
             nilai_uang = money_parser.parse_amount(nilai)
         except MoneyParseError as exc:
             raise ClarificationError(exc.message) from exc
         perubahan["amount_minor"] = int(nilai_uang)
-        return
+        return nilai
 
     if nama_field == ClarificationField.TYPE:
         tipe = nilai.strip().lower()
@@ -433,7 +461,7 @@ def _terapkan_jawaban(
                     "Mohon pilih kategori yang cocok."
                 )
         perubahan["type"] = tipe
-        return
+        return tipe
 
     if nama_field == ClarificationField.CATEGORY:
         kategori = category_repository.get_category(
@@ -447,14 +475,14 @@ def _terapkan_jawaban(
                 "Kategori yang dipilih jenisnya tidak cocok dengan jenis transaksi."
             )
         perubahan["category_id"] = kategori.id
-        return
+        return kategori.id
 
     if nama_field == ClarificationField.DATE:
-        from app.services.extraction_service import parse_date_text
+        from app.services.extraction_service import DateParseError, parse_date_text
 
         try:
-            tanggal = parse_date_text(nilai, today=date.today())
-        except Exception as exc:  # noqa: BLE001 - pesan sudah disiapkan di bawah
+            tanggal = parse_date_text(nilai, today=_tanggal_pengguna(transaksi.timezone))
+        except DateParseError as exc:
             raise ClarificationError(
                 "Tanggal transaksi tidak bisa dimengerti. "
                 "Mohon tuliskan tanggal seperti 14/03/2025."
@@ -464,7 +492,7 @@ def _terapkan_jawaban(
         lokal = datetime.combine(tanggal, time.min, tzinfo=zona)
         perubahan["occurred_at"] = lokal.replace(tzinfo=None)
         perubahan["occurred_at_utc"] = lokal.astimezone(UTC).replace(tzinfo=None)
-        return
+        return nilai
 
     if nama_field == ClarificationField.ACCOUNT:
         akun = account_repository.get_account(session, user_id=user_id, account_id=nilai.strip())
@@ -473,13 +501,19 @@ def _terapkan_jawaban(
         if akun.is_archived:
             raise ClarificationError("Akun ini sudah diarsipkan, jadi tidak bisa dipakai.")
         perubahan["account_id"] = akun.id
-        return
+        return akun.id
 
     if nama_field == ClarificationField.DUPLICATE:
-        # Jawabannya hanya konfirmasi, tidak mengubah apa pun. Kalau pengguna
-        # menjawab "tidak" (ini memang duplikat), transaksinya tetap draf dan
-        # bisa dihapus oleh pengguna.
-        return
+        normal = nilai.strip().lower()
+        if normal in {"ya", "yes"}:
+            return "ya"
+        if normal in {"tidak", "no"}:
+            # Transaksi ditandai sebagai duplikat: status tetap
+            # needs_clarification sehingga tidak bisa dikonfirmasi secara tidak sengaja.
+            return "tidak"
+        raise ClarificationError(
+            "Jawaban kemungkinan duplikat harus 'ya' (transaksi baru) atau 'tidak' (duplikat)."
+        )
 
     raise ClarificationError(f"Bagian '{nama_field}' tidak dikenal.")
 
@@ -673,7 +707,7 @@ def buat_draf(
     dibuat, karena keputusan ada di pengguna.
     """
     if hari_ini is None:
-        hari_ini = date.today()
+        hari_ini = _tanggal_pengguna(timezone_pengguna)
 
     akun_id = _pilih_akun(session, user_id=user_id, account_id=account_id)
 

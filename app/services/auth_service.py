@@ -7,6 +7,9 @@ lapisan repositori hanya menyentuh database.
 
 from __future__ import annotations
 
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -61,6 +64,18 @@ def _conflict(message: str) -> AuthError:
 _LOGIN_FAILED_MESSAGE = "Email atau kata sandi tidak cocok."
 
 
+def _validasi_timezone(timezone: str) -> str:
+    """Pastikan nama zona waktu dikenal oleh IANA tzdata."""
+    nama = timezone.strip()
+    try:
+        ZoneInfo(nama)
+    except (ZoneInfoNotFoundError, ValueError, KeyError) as exc:
+        raise _validation(
+            f"Zona waktu '{nama}' tidak dikenal. Contoh yang benar: Asia/Jakarta."
+        ) from exc
+    return nama
+
+
 def register_user(
     session: Session,
     *,
@@ -78,19 +93,25 @@ def register_user(
     if masalah:
         raise _validation(" ".join(masalah))
 
+    zona = _validasi_timezone(timezone)
+
     if user_repository.get_user_by_email(session, email) is not None:
         # Catatan: ini memang memberi tahu bahwa email sudah terdaftar. Untuk
         # pendaftaran, itu tidak bisa dihindari — pengguna harus tahu kenapa
         # pendaftarannya gagal. Yang dijaga adalah halaman MASUK, bukan ini.
         raise _conflict("Email ini sudah terdaftar. Silakan masuk atau pakai email lain.")
 
-    user = user_repository.create_user(
-        session,
-        email=email,
-        password_hash=hash_password(password),
-        display_name=display_name,
-        timezone=timezone,
-    )
+    try:
+        user = user_repository.create_user(
+            session,
+            email=email,
+            password_hash=hash_password(password),
+            display_name=display_name,
+            timezone=zona,
+        )
+    except IntegrityError as exc:
+        session.rollback()
+        raise _conflict("Email ini sudah terdaftar. Silakan masuk atau pakai email lain.") from exc
 
     # Pengguna baru langsung mendapat kategori bawaan bahasa Indonesia, supaya
     # dia tidak perlu membuat kategori dari nol sebelum bisa mencatat transaksi.
@@ -269,6 +290,9 @@ def update_profile(
     """Ubah profil pengguna."""
     if currency is not None and len(currency.strip()) != 3:
         raise _validation("Kode mata uang harus 3 huruf, contoh IDR.")
+
+    if timezone is not None:
+        timezone = _validasi_timezone(timezone)
 
     return user_repository.update_user_profile(
         session,

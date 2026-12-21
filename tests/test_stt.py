@@ -267,22 +267,35 @@ def test_penyedia_asing_dikenal_dan_ditolak() -> None:
 
 
 def test_gemini_mengembalikan_teks() -> None:
-    """Mode Gemini memakai transport tiruan, jadi tidak butuh internet."""
-    jawaban_upload = {"file": {"uri": "https://files/abc123"}}
+    """Mode Gemini mengirim biner mentah, URI penuh, dan MIME sesuai ekstensi."""
+    import json
+
+    captured: dict[str, Any] = {}
+    jawaban_upload = {
+        "file": {"uri": "https://generativelanguage.googleapis.com/v1beta/files/abc123"}
+    }
     jawaban_generate = {"candidates": [{"content": {"parts": [{"text": TEKS_TIRUAN}]}}]}
 
     def handler(request: httpx.Request) -> httpx.Response:
         if "/upload" in request.url.path:
+            captured["upload_content_type"] = request.headers.get("content-type")
+            captured["upload_body"] = request.content
             return httpx.Response(200, json=jawaban_upload)
+        captured["generate_body"] = json.loads(request.content.decode("utf-8"))
         return httpx.Response(200, json=jawaban_generate)
 
     transporter = httpx.MockTransport(handler)
     penyedia = GeminiSTT(api_key="kunci-uji", transport=transporter)
 
-    hasil = penyedia.transcribe(b"RIFF\x00\x00", filename="rekaman.wav")
+    hasil = penyedia.transcribe(b"ID3\x00\x00", filename="rekaman.mp3")
 
     assert hasil.text == TEKS_TIRUAN
     assert hasil.provider == "gemini"
+    assert captured["upload_content_type"] == "audio/mpeg"
+    assert captured["upload_body"] == b"ID3\x00\x00"
+    file_data = captured["generate_body"]["contents"][0]["parts"][1]["file_data"]
+    assert file_data["mime_type"] == "audio/mpeg"
+    assert file_data["file_uri"] == "https://generativelanguage.googleapis.com/v1beta/files/abc123"
 
 
 def test_gemini_tanpa_kunci_menolak_dengan_pesan_jelas() -> None:

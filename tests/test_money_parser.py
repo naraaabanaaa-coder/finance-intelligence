@@ -84,6 +84,8 @@ KASUS_GAGAL: list[str] = [
     "5加上",
     "nol",
     ",",
+    "1.234.5",
+    "belas",
 ]
 
 

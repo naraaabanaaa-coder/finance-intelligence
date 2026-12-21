@@ -13,8 +13,9 @@ rumus uang di sini, dan tidak ada panggilan AI.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -33,6 +34,15 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 def _raise_http(exc: DashboardError) -> None:
     """Ubah DashboardError menjadi jawaban HTTP dengan pesan bahasa Indonesia."""
     raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
+def _tanggal_pengguna(timezone: str) -> date:
+    """Tanggal hari ini di zona waktu pengguna."""
+    try:
+        zona = ZoneInfo(timezone)
+    except (ZoneInfoNotFoundError, ValueError, KeyError):
+        zona = ZoneInfo("Asia/Jakarta")
+    return datetime.now(zona).date()
 
 
 @router.get("/summary", response_model=DashboardSummary, summary="Ringkasan keuangan")
@@ -59,7 +69,7 @@ def dashboard_summary(
             session,
             user_id=current_user.id,
             currency=current_user.currency,
-            hari_ini=date.today(),
+            hari_ini=_tanggal_pengguna(current_user.timezone),
             nama_periode=periode,
             tanggal_dari=tanggal_dari,
             tanggal_sampai=tanggal_sampai,
@@ -93,8 +103,8 @@ def dashboard_by_category(
             session,
             user_id=current_user.id,
             currency=current_user.currency,
-            hari_ini=date.today(),
-            tipe=tipe or "expense",
+            hari_ini=_tanggal_pengguna(current_user.timezone),
+            tipe="expense" if tipe is None else tipe,
             nama_periode=periode,
             tanggal_dari=tanggal_dari,
             tanggal_sampai=tanggal_sampai,
@@ -125,7 +135,7 @@ def dashboard_trend(
             session,
             user_id=current_user.id,
             currency=current_user.currency,
-            hari_ini=date.today(),
+            hari_ini=_tanggal_pengguna(current_user.timezone),
             granularitas=granularitas,
             nama_periode=periode,
             tanggal_dari=tanggal_dari,

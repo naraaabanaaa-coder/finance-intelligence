@@ -444,3 +444,14 @@ def test_daftar_kategori_tidak_menampilkan_kategori_pengguna_lain(client: TestCl
     id_budi = {item["id"] for item in daftar_budi["items"]}
     id_sari = {item["id"] for item in daftar_sari["items"]}
     assert not (id_budi & id_sari)
+
+
+def test_filter_kind_tidak_sah_ditolak(client: TestClient) -> None:
+    """Filter kind yang bukan income/expense ditolak 422."""
+    pengguna = _daftar(client)
+    response = client.get(
+        "/api/v1/categories",
+        params={"kind": "invalid"},
+        headers=_header(pengguna["access_token"]),
+    )
+    assert response.status_code == 422

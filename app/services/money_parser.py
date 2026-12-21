@@ -149,7 +149,14 @@ def _angka_pemisah(teks: str) -> Decimal:
     elif "." in teks or "," in teks:
         pemisah = "." if "." in teks else ","
         if teks.count(pemisah) > 1:
-            # Beberapa pemisah pasti ribuan.
+            # Beberapa pemisah pasti ribuan: tiap kelompok sesudah yang pertama
+            # harus tepat 3 digit (misalnya "5.000.000"), bukan "1.234.5".
+            bagian = teks.split(pemisah)
+            if any(not b.isdigit() or len(b) != 3 for b in bagian[1:]):
+                raise MoneyParseError(
+                    "Jumlah transaksi tidak bisa dimengerti. "
+                    "Mohon tuliskan angka, misalnya 5000 atau 5rb."
+                )
             teks = teks.replace(pemisah, "")
         elif len(teks.split(pemisah)[1]) == 3:
             # Tiga digit setelah pemisah = ribuan ("50.000").
@@ -204,7 +211,12 @@ def _angka_dari_kata(teks: str) -> Decimal:
         elif item == "sebelas":
             satuan += 11
         elif item == "belas":
-            # "dua belas" = 12, "tiga belas" = 13.
+            # "dua belas" = 12, "tiga belas" = 13. Tidak valid kalau berdiri sendiri.
+            if satuan < 2 or satuan > 9:
+                raise MoneyParseError(
+                    "Kata 'belas' tidak bisa berdiri sendiri sebagai jumlah uang. "
+                    "Mohon tuliskan angka, misalnya 5000 atau 5rb."
+                )
             satuan += 10
         elif item == "seratus":
             ratus = 100

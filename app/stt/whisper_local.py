@@ -18,6 +18,7 @@ Yang dijaga modul ini:
 from __future__ import annotations
 
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -36,11 +37,13 @@ class ModelLoader(Protocol):
 # Cache model yang sudah dimuat: (nama_model, perangkat, tipe_komputasi).
 # Kunci penting, supaya permintaan dengan model berbeda tidak saling menimpa.
 _CACHE_MODEL: dict[tuple[str, str, str], Any] = {}
+_CACHE_LOCK = threading.Lock()
 
 
 def reset_cache_model() -> None:
     """Kosongkan cache model. Dipakai tes."""
-    _CACHE_MODEL.clear()
+    with _CACHE_LOCK:
+        _CACHE_MODEL.clear()
 
 
 def perangkat_default(permintaan: str) -> str:
@@ -79,30 +82,36 @@ def muat_model(
     if model is not None:
         return model
 
-    try:
-        from faster_whisper import WhisperModel
-    except ImportError as exc:
-        raise STTError(
-            "Paket faster-whisper belum terpasang, jadi suara lokal belum bisa diproses. "
-            "Mohon jalankan: pip install faster-whisper",
-            status_code=503,
-        ) from exc
+    with _CACHE_LOCK:
+        model = _CACHE_MODEL.get(kunci)
+        if model is not None:
+            return model
 
-    try:
-        model = WhisperModel(
-            nama_model,
-            device=perangkat,
-            compute_type=tipe_komputasi,
-        )
-    except Exception as exc:  # noqa: BLE001 - pesan disiapkan di bawah
-        raise STTError(
-            f"Model suara '{nama_model}' belum bisa dimuat. "
-            "Periksa koneksi internet untuk sekali unduhan, atau ganti STT_MODEL di konfigurasi.",
-            status_code=503,
-        ) from exc
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as exc:
+            raise STTError(
+                "Paket faster-whisper belum terpasang, jadi suara lokal belum bisa diproses. "
+                "Mohon jalankan: pip install faster-whisper",
+                status_code=503,
+            ) from exc
 
-    _CACHE_MODEL[kunci] = model
-    return model
+        try:
+            model = WhisperModel(
+                nama_model,
+                device=perangkat,
+                compute_type=tipe_komputasi,
+            )
+        except Exception as exc:  # noqa: BLE001 - pesan disiapkan di bawah
+            raise STTError(
+                f"Model suara '{nama_model}' belum bisa dimuat. "
+                "Periksa koneksi internet untuk sekali unduhan, "
+                "atau ganti STT_MODEL di konfigurasi.",
+                status_code=503,
+            ) from exc
+
+        _CACHE_MODEL[kunci] = model
+        return model
 
 
 def _decode_audio(berkas: Path) -> Any:

@@ -226,6 +226,11 @@ def parse_transaction(
             ClarificationQuestionSchema(field=pertanyaan.field, question=pertanyaan.question)
             for pertanyaan in hasil.questions
         ],
+        parts=[
+            _deskripsi_bagian(bagian.candidate)
+            for bagian in hasil.parts
+            if bagian.candidate is not None
+        ],
         raw_ai=hasil.raw_ai,
         extracted_at=datetime.now(UTC),
     )
@@ -778,15 +783,25 @@ def answer_clarification(
         )
 
     tersisa = sum(1 for item in hasil.klarifikasi if not item.is_answered)
+    duplikat_ditolak = any(
+        item.field == "duplicate" and (item.answer or "").strip().lower() == "tidak"
+        for item in hasil.klarifikasi
+    )
+    if duplikat_ditolak:
+        pesan = (
+            "Jawaban tersimpan. Transaksi ini ditandai sebagai duplikat dan "
+            "tidak akan disimpan; Anda bisa menghapus draf ini."
+        )
+    elif tersisa == 0:
+        pesan = "Jawaban tersimpan. Semua pertanyaan sudah terjawab, transaksi bisa disimpan."
+    else:
+        pesan = "Jawaban tersimpan. Masih ada pertanyaan yang perlu dijawab."
+
     return ClarificationAnswerResponse(
         clarification=_to_clarification_response(target),
         transaction=_to_response(hasil.transaksi),
         open_count=tersisa,
-        message=(
-            "Jawaban tersimpan. Semua pertanyaan sudah terjawab, transaksi bisa disimpan."
-            if tersisa == 0
-            else "Jawaban tersimpan. Masih ada pertanyaan yang perlu dijawab."
-        ),
+        message=pesan,
     )
 
 
@@ -848,12 +863,19 @@ async def transcribe_audio(
     settings = get_settings()
     nama_berkas = file.filename or "rekaman.wav"
 
+    # Periksa ekstensi berkas terlebih dahulu supaya berkas yang tidak didukung
+    # tidak ikut dibaca sampai 15 MB ke dalam memori.
+    try:
+        stt_service.periksa_format(nama_berkas, settings=settings)
+    except STTError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
     # Baca sedikit lebih besar dari batas, supaya berkas yang lewat batas
     # bisa ditolak dengan pesan yang jelas (bukan diterima diam-diam).
     data = await file.read(settings.stt_max_upload_bytes + 1)
 
     try:
-        stt_service.periksa_berkas(nama_berkas, len(data), settings=settings)
+        stt_service.periksa_ukuran(len(data), settings=settings)
         penyedia = buat_stt(settings)
         # Transkripsi itu kerja berat di CPU. Dijalankan di thread terpisah
         # supaya server tetap bisa melayani permintaan lain.

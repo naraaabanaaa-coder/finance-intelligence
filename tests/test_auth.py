@@ -548,3 +548,24 @@ def test_hash_kata_sandi_berbeda_untuk_sandi_sama(session: Session) -> None:
     assert h1 != h2
     assert verify_password("kata-sandi-yang-sama", h1)
     assert verify_password("kata-sandi-yang-sama", h2)
+
+
+def test_zona_waktu_tidak_dikenal_ditolak(client: TestClient) -> None:
+    """Zona waktu yang tidak valid ditolak saat daftar maupun ubah profil."""
+    daftar = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "zona@contoh.com",
+            "password": PASSWORD_CONTOH,
+            "timezone": "Mars/Olympus",
+        },
+    )
+    assert daftar.status_code == 422
+
+    body = _register(client, email="zona_ok@contoh.com")
+    ubah = client.patch(
+        "/api/v1/auth/me",
+        headers=_auth_header(str(body["access_token"])),
+        json={"timezone": "Tidak/Ada"},
+    )
+    assert ubah.status_code == 422

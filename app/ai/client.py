@@ -89,7 +89,7 @@ class GeminiClient:
         self,
         *,
         api_key: str,
-        model: str = "gemini-2.0-flash",
+        model: str = "gemini-3.5-flash-lite",
         timeout_seconds: float = TIMEOUT_BAWAAN_SATUAN,
         transport: httpx.BaseTransport | None = None,
     ) -> None:

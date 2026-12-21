@@ -332,13 +332,37 @@ def test_rincian_kategori_tanpa_data_kosong(client: TestClient) -> None:
 
 
 def test_jenis_kategori_tidak_sah_ditolak(client: TestClient) -> None:
-    """Jenis yang tidak dikenal ditolak dengan pesan jelas."""
+    """Jenis yang tidak dikenal (termasuk substring) ditolak dengan pesan jelas."""
     token = _daftar(client)["access_token"]
 
-    response = client.get("/api/v1/dashboard/by-category?type=uang", headers=_header(token))
+    for tipe_salah in ("uang", "in", "ex", "com", ""):
+        response = client.get(
+            "/api/v1/dashboard/by-category",
+            params={"type": tipe_salah},
+            headers=_header(token),
+        )
+        assert response.status_code == 422, tipe_salah
+        assert "income" in response.json()["error"]["message"]
 
-    assert response.status_code == 422
-    assert "income" in response.json()["error"]["message"]
+
+def test_label_periode_harian_berbahasa_indonesia(client: TestClient) -> None:
+    """Label periode satu hari memakai nama bulan bahasa Indonesia."""
+    token = _daftar(client)["access_token"]
+
+    body = client.get("/api/v1/dashboard/summary?period=hari-ini", headers=_header(token)).json()
+
+    nama_bulan_inggris = (
+        "January",
+        "February",
+        "March",
+        "May",
+        "June",
+        "July",
+        "August",
+        "October",
+        "December",
+    )
+    assert all(bulan not in body["period"]["label"] for bulan in nama_bulan_inggris)
 
 
 # ---------------------------------------------------------------------------

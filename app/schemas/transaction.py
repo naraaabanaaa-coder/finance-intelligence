@@ -158,6 +158,7 @@ class TransactionListResponse(BaseModel):
 PARSE_STATUS_LABELS_ID: dict[str, str] = {
     "ready": "Siap dikonfirmasi",
     "needs_clarification": "Perlu ditanyakan",
+    "needs_split": "Perlu dipisah",
     "not_a_transaction": "Bukan transaksi",
 }
 
@@ -223,6 +224,10 @@ class TransactionParseResponse(BaseModel):
     message: str | None = None
     candidate: ParsedCandidateSchema | None = None
     questions: list[ClarificationQuestionSchema] = Field(default_factory=list)
+    parts: list[str] = Field(
+        default_factory=list,
+        description="Bagian transaksi bila teks memuat lebih dari satu transaksi",
+    )
     raw_ai: dict[str, Any] = Field(
         default_factory=dict, description="Kandidat mentah dari AI, untuk penelusuran"
     )

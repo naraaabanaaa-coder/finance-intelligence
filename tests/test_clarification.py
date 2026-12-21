@@ -630,3 +630,63 @@ def test_transaksi_tersimpan_tidak_pernah_dibersihkan(client: TestClient, sessio
 
     masih_ada = client.get(f"/api/v1/transactions/{transaction_id}", headers=_header(token))
     assert masih_ada.status_code == 200
+
+
+def test_jawaban_duplikat_tidak_mencegah_konfirmasi(client: TestClient, ai_palsu: Any) -> None:
+    """Jawaban 'tidak' pada duplikat menjaga transaksi tetap tidak bisa disimpan."""
+    pengguna = _daftar(client)
+    token = pengguna["access_token"]
+    akun = _buat_akun(client, token)
+    kategori_id = _kategori(client, token)
+
+    # Buat transaksi yang sudah tersimpan hari ini agar memicu peringatan duplikat.
+    client.post(
+        "/api/v1/transactions",
+        headers=_header(token),
+        json={
+            "account_id": akun,
+            "category_id": kategori_id,
+            "type": "expense",
+            "amount_minor": 5000,
+            "occurred_at": datetime.now().replace(microsecond=0).isoformat(),
+            "input_method": "manual",
+            "confirm": True,
+        },
+    )
+
+    ai_palsu.hasil = _hasil(
+        _kandidat(
+            category_id=kategori_id,
+            occurred_at=datetime.now().replace(microsecond=0),
+        )
+    )
+    dibuat = client.post(
+        "/api/v1/transactions/from-text",
+        headers=_header(token),
+        json={"text": "beli bakso 5000"},
+    )
+    assert dibuat.status_code == 200, dibuat.text
+    body = dibuat.json()
+    tx_id = body["transaction"]["id"]
+    cl_id = body["clarifications"][0]["id"]
+
+    # Jawaban tidak valid ditolak 422.
+    invalid = client.post(
+        f"/api/v1/transactions/{tx_id}/clarifications/{cl_id}/answer",
+        headers=_header(token),
+        json={"answer": "mungkin"},
+    )
+    assert invalid.status_code == 422
+
+    # Jawaban 'tidak' (memang duplikat) menahan status di needs_clarification.
+    jawab = client.post(
+        f"/api/v1/transactions/{tx_id}/clarifications/{cl_id}/answer",
+        headers=_header(token),
+        json={"answer": "tidak"},
+    )
+    assert jawab.status_code == 200, jawab.text
+    assert jawab.json()["transaction"]["status"] == TransactionStatus.NEEDS_CLARIFICATION
+    assert "duplikat" in jawab.json()["message"].lower()
+
+    konfirmasi = client.post(f"/api/v1/transactions/{tx_id}/confirm", headers=_header(token))
+    assert konfirmasi.status_code == 409

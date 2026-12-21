@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -33,6 +34,23 @@ PROMPT_TRANSKRIPSI = (
     "Jangan merapikan, jangan menebak angka yang tidak jelas, dan jangan "
     "menambah kata yang tidak ada. Balas hanya teks transkripsinya."
 )
+
+
+_AUDIO_MIME_TYPES: dict[str, str] = {
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg",
+    ".oga": "audio/ogg",
+    ".opus": "audio/opus",
+    ".webm": "audio/webm",
+    ".flac": "audio/flac",
+}
+
+
+def _mime_type_for(filename: str) -> str:
+    """Tentukan MIME type audio berdasarkan ekstensi berkas."""
+    return _AUDIO_MIME_TYPES.get(Path(filename).suffix.lower(), "application/octet-stream")
 
 
 class GeminiSTT:
@@ -72,10 +90,11 @@ class GeminiSTT:
             )
 
         nama = filename or "rekaman.wav"
+        mime_type = _mime_type_for(nama)
         try:
             with httpx.Client(timeout=self.timeout_seconds, transport=self._transport) as klien:
-                id_berkas = self._unggah(klien, audio, nama)
-                hasil = self._minta_transkripsi(klien, id_berkas)
+                file_uri = self._unggah(klien, audio, mime_type=mime_type)
+                hasil = self._minta_transkripsi(klien, file_uri, mime_type=mime_type)
         except STTError:
             raise
         except httpx.HTTPError as exc:
@@ -93,13 +112,15 @@ class GeminiSTT:
             language="id",
         )
 
-    def _unggah(self, klien: httpx.Client, audio: bytes, nama: str) -> str:
-        """Unggah berkas audio dan kembalikan id-nya."""
-        headers = {"X-Goog-Api-Key": self.api_key}
+    def _unggah(self, klien: httpx.Client, audio: bytes, *, mime_type: str) -> str:
+        """Unggah berkas audio biner mentah dan kembalikan URI lengkapnya."""
+        headers = {
+            "X-Goog-Api-Key": self.api_key,
+            "Content-Type": mime_type,
+        }
         params = {"uploadType": "media"}
-        files = {"file": (nama, audio, "application/octet-stream")}
 
-        respons = klien.post(URL_UPLOAD, params=params, headers=headers, files=files)
+        respons = klien.post(URL_UPLOAD, params=params, headers=headers, content=audio)
         if respons.status_code >= 400:
             raise STTError(
                 "Berkas audio tidak bisa diunggah ke layanan suara online. "
@@ -109,17 +130,17 @@ class GeminiSTT:
             )
 
         data = respons.json()
-        id_berkas = ((data.get("file") or {}).get("uri") or "").replace("https://", "")
-        if not id_berkas:
+        file_uri = str(((data.get("file") or {}).get("uri")) or "").strip()
+        if not file_uri:
             raise STTError(
                 "Layanan suara online tidak mengembalikan berkas. "
                 "Mohon coba lagi atau pakai mode lokal.",
                 code=ErrorCode.AI_UNAVAILABLE,
                 status_code=503,
             )
-        return id_berkas
+        return file_uri
 
-    def _minta_transkripsi(self, klien: httpx.Client, id_berkas: str) -> str:
+    def _minta_transkripsi(self, klien: httpx.Client, file_uri: str, *, mime_type: str) -> str:
         """Minta transkripsi isi berkas yang sudah diunggah."""
         headers = {"X-Goog-Api-Key": self.api_key}
         muatan: dict[str, Any] = {
@@ -127,7 +148,7 @@ class GeminiSTT:
                 {
                     "parts": [
                         {"text": PROMPT_TRANSKRIPSI},
-                        {"file_data": {"mime_type": "audio/wav", "file_uri": id_berkas}},
+                        {"file_data": {"mime_type": mime_type, "file_uri": file_uri}},
                     ]
                 }
             ]
@@ -169,11 +190,13 @@ def tunggu_siap(klien: httpx.Client, id_berkas: str, *, maksimal: int = 60) -> N
     menambah latensi; ini dipakai kalau alurnya butuh berkas yang siap.
     """
     headers = {"X-Goog-Api-Key": klien.headers.get("X-Goog-Api-Key", "")}
+    url = (
+        id_berkas
+        if id_berkas.startswith("https://")
+        else f"https://generativelanguage.googleapis.com/v1beta/{id_berkas.lstrip('/')}"
+    )
     for _ in range(maksimal):
-        respons = klien.get(
-            f"https://generativelanguage.googleapis.com/v1beta/{id_berkas}",
-            headers=headers,
-        )
+        respons = klien.get(url, headers=headers)
         if respons.status_code >= 400:
             return
         data = respons.json()

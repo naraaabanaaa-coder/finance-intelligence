@@ -5,7 +5,7 @@ Aturan proyek: hanya lapisan ini yang boleh menyentuh database.
 
 from __future__ import annotations
 
-from sqlalchemy import Integer, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import Account, Transaction, TransactionStatus
@@ -133,16 +133,14 @@ def sum_saved_transactions(session: Session, *, account_id: str) -> tuple[int, i
     Hanya transaksi berstatus ``saved`` yang dihitung — transaksi yang masih
     draft atau menunggu klarifikasi belum boleh memengaruhi saldo.
     """
-    stmt = select(func.coalesce(func.sum(func.cast(Transaction.amount_minor, Integer)), 0)).where(
+    stmt = select(func.coalesce(func.sum(Transaction.amount_minor), 0)).where(
         Transaction.account_id == account_id,
         Transaction.status == TransactionStatus.SAVED,
         Transaction.type == "income",
     )
     total_pemasukan = session.scalar(stmt) or 0
 
-    stmt_expend = select(
-        func.coalesce(func.sum(func.cast(Transaction.amount_minor, Integer)), 0)
-    ).where(
+    stmt_expend = select(func.coalesce(func.sum(Transaction.amount_minor), 0)).where(
         Transaction.account_id == account_id,
         Transaction.status == TransactionStatus.SAVED,
         Transaction.type == "expense",

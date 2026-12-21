@@ -14,7 +14,7 @@ Tidak ada panggilan AI di tahap ini.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
@@ -109,7 +109,7 @@ def _label_periode(periode: Period) -> str:
     if periode.kind == "year":
         return str(periode.start.year)
     if periode.kind == "day":
-        return periode.start.strftime("%d %B %Y").replace("Bulan", "")
+        return f"{periode.start.day} {_NAMA_BULAN[periode.start.month - 1]} {periode.start.year}"
     return f"{periode.start.strftime('%d/%m/%Y')} - {periode.end.strftime('%d/%m/%Y')}"
 
 
@@ -225,7 +225,7 @@ def build_summary(
         "comparison": perbandingan,
         "narrative": narasi,
         "calculated_by": "app",
-        "generated_at": datetime.now().astimezone(),
+        "generated_at": datetime.now(UTC),
     }
 
 
@@ -268,7 +268,7 @@ def build_by_category(
     tanggal_sampai: date | None = None,
 ) -> dict[str, object]:
     """Rincian jumlah per kategori untuk satu periode."""
-    if tipe not in calculator.TIPE_PEMASUKAN and tipe not in calculator.TIPE_PENGELUARAN:
+    if tipe not in {calculator.TIPE_PEMASUKAN, calculator.TIPE_PENGELUARAN}:
         raise DashboardError("Jenis harus 'income' atau 'expense'.")
 
     periode = _periode_dari_permintaan(
