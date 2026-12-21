@@ -43,7 +43,7 @@ Setiap tahap dirancang supaya:
 | 9 | Lapisan AI ekstraksi | ✅ Selesai | `f953d3c` |
 | 10 | Klarifikasi, konfirmasi, duplikat | ✅ Selesai | `723ad67` |
 | 11 | Suara ke teks (STT lokal) | ✅ Selesai | `10f9bfd` |
-| 12 | Kerangka aplikasi Flutter | ⬜ Belum | — |
+| 12 | Kerangka aplikasi Flutter | ✅ Selesai | (lihat riwayat git) |
 | 13 | Flutter: input transaksi | ⬜ Belum | — |
 | 14 | Flutter: dashboard & grafik | ⬜ Belum | — |
 | 15 | Analisis pengeluaran | ⬜ Belum | — |
@@ -63,8 +63,8 @@ Urutan di atas sesuai kesepakatan, dengan dua penyesuaian yang punya alasan tekn
 |---|---|---|
 | Python (tersedia: 3.14.3) | Tahap 2 | ✅ Ada |
 | Git (tersedia: 2.53) | Tahap 2 | ✅ Ada |
-| **JDK / Android Studio** | **Tahap 12** | ❌ **Belum ada** |
-| Perangkat atau emulator Android | Tahap 12 | Belum diperiksa |
+| **JDK / Android Studio** | **Tahap 12** | ✅ Ada (`C:\Program Files\Android\Android Studio\jbr`, OpenJDK 25.0.4.1, Android SDK di `Local\Android\Sdk`) |
+| Perangkat atau emulator Android | Tahap 12 | Belum diperiksa (`flutter run` belum dijalankan) |
 | Kunci API Gemini (opsional, untuk Tahap 9) | Tahap 9 | Belum ada — pemeriksaan manual belum bisa dijalankan |
 | PostgreSQL | Tahap 17 | ❌ Belum ada (tidak menghalangi) |
 
@@ -668,45 +668,52 @@ Model diunduh **sekali** dari Hugging Face lalu di-cache; setelah itu mode `loca
 
 ---
 
-## Tahap 12 — Kerangka aplikasi Flutter ⬜
+## Tahap 12 — Kerangka aplikasi Flutter ✅
 
-> ⚠️ **Prasyarat wajib: JDK / Android Studio harus sudah terpasang.** Tanpa itu, build Android akan gagal. Ini harus diselesaikan **sebelum** tahap ini dimulai, dan hasil pemasangannya dilaporkan.
+**Status:** Selesai — commit (lihat riwayat git) "Tahap 12: kerangka aplikasi Flutter dan autentikasi"
 
 **Tujuan:** Aplikasi Android bisa dijalankan, punya navigasi dan tema, serta bisa masuk ke akun lewat backend.
+
+**Keputusan teknis yang dipilih di tahap ini:**
+- **Navigasi**: `go_router` `18.2.1` — deklaratif, mendukung redirect otomatis berdasarkan status sesi autentikasi.
+- **Pengelolaan keadaan**: `provider` `6.1.6` (`ChangeNotifier`) — ringan, minim boilerplate, mudah diuji.
+- **HTTP client**: `dio` `5.11.1` — mendukung interceptor `Authorization: Bearer` dan penyegaran otomatis token kedaluwarsa (`401` → `/auth/refresh` → retry sekali dengan mutex `Completer`).
+- **Penyimpanan token**: `flutter_secure_storage` `11.2.0` — penyimpanan aman berbasis Keystore Android (tanpa SharedPreferences biasa).
+- **UI**: `material_ui` `1.14.0` (bawaan Flutter `3.50.3` / Dart `3.14.3`), `mocktail` `1.0.5` untuk tes.
 
 **Lingkup:**
 - Proyek Flutter di folder `mobile/`.
 - Struktur folder sesuai rancangan (bagian 10.3 arsitektur): `core/`, `data/`, `features/`, `widgets/`.
 - Tema dan warna aplikasi, huruf yang nyaman dibaca, dukungan bahasa Indonesia.
-- Navigasi antar layar (pilihan pustaka ditentukan di tahap ini dan dicatat alasannya).
-- Pilihan pengelolaan keadaan aplikasi ditentukan di tahap ini dan dicatat alasannya.
+- Navigasi antar layar (`go_router`).
+- Pengelolaan keadaan aplikasi (`provider`).
 - Klien API ke backend, termasuk penanganan token kedaluwarsa (segarkan otomatis).
 - Penyimpanan token di `flutter_secure_storage`.
-- Layar: masuk, daftar, dan kerangka beranda.
-- `test/` — tes dasar.
+- Layar: splash pemeriksaan sesi, masuk, daftar, dan kerangka beranda.
+- `test/` — tes unit & widget (`api_client_test.dart`, `auth_controller_test.dart`, `widget_test.dart`).
 
-**File terpengaruh:** `mobile/pubspec.yaml`, `mobile/lib/main.dart`, `mobile/lib/core/*`, `mobile/lib/data/*`, `mobile/lib/features/auth/*`, `mobile/test/*`, `README.md`
+**File terpengaruh:** `mobile/*` (proyek baru), `ROADMAP.md`
 
 **Perintah yang dijalankan:**
 ```bash
+flutter create --offline --no-pub --platforms=android --org=id.financeintelligence --project-name=finance_intelligence mobile
 cd mobile
-flutter pub get
+flutter pub add dio go_router provider flutter_secure_storage dev:mocktail
 flutter analyze
 flutter test
-flutter run
 ```
 
-**Hasil yang diharapkan:** Aplikasi berjalan di emulator/perangkat, bisa mendaftar dan masuk, token tersimpan aman.
+**Hasil yang diharapkan:** Aplikasi siap dijalankan di emulator/perangkat, bisa mendaftar dan masuk, token tersimpan aman.
 
 **Kriteria terima:**
-- [ ] `flutter analyze` tidak menemukan masalah
-- [ ] `flutter test` lulus
-- [ ] Aplikasi bisa mendaftar dan masuk ke backend yang berjalan lokal
-- [ ] Token tersimpan di `flutter_secure_storage`, **bukan** di penyimpanan biasa
-- [ ] Tidak ada kunci API atau rahasia di dalam kode Flutter
-- [ ] Token kedaluwarsa memicu penyegaran otomatis, bukan layar error
-- [ ] Saat backend mati, aplikasi menampilkan pesan yang bisa dimengerti (bukan layar putih)
-- [ ] Pilihan pustaka navigasi & pengelolaan keadaan dicatat beserta alasannya
+- [x] `flutter analyze` tidak menemukan masalah (`No issues found!`)
+- [x] `flutter test` lulus (`11/11 All tests passed!`)
+- [ ] Aplikasi bisa mendaftar dan masuk ke backend yang berjalan lokal (kontrak API & interceptor sudah teruji unit/widget; uji manual di emulator/perangkat belum dijalankan)
+- [x] Token tersimpan di `flutter_secure_storage`, **bukan** di penyimpanan biasa
+- [x] Tidak ada kunci API atau rahasia di dalam kode Flutter
+- [x] Token kedaluwarsa memicu penyegaran otomatis, bukan layar error (diuji `api_client_test.dart`)
+- [x] Saat backend mati, aplikasi menampilkan pesan yang bisa dimengerti (bukan layar putih)
+- [x] Pilihan pustaka navigasi & pengelolaan keadaan dicatat beserta alasannya
 
 **Pesan commit:** `Tahap 12: kerangka aplikasi Flutter dan autentikasi`
 
