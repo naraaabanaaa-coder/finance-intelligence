@@ -19,7 +19,18 @@ from datetime import UTC, date, datetime
 from typing import Annotated, NoReturn
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Header, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    File,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import CurrentUser, SessionDep
 from app.core.config import get_settings
@@ -53,15 +64,19 @@ from app.schemas.transaction import (
     TransactionResponse,
     TransactionUpdate,
 )
+from app.schemas.transcription import TranscriptionResponse
 from app.services import (
     clarification_service,
     duplicate_service,
     extraction_service,
+    stt_service,
     transaction_service,
 )
 from app.services.clarification_service import ClarificationError
 from app.services.extraction_service import ExtractionError
 from app.services.transaction_service import TransactionError
+from app.stt import buat_stt
+from app.stt.base import STTError
 
 router = APIRouter(prefix="/transactions", tags=["transaksi"])
 
@@ -803,4 +818,61 @@ def cleanup_drafts(
             if jumlah
             else "Tidak ada draf telantar yang perlu dibersihkan."
         ),
+    )
+
+
+@router.post(
+    "/transcribe",
+    response_model=TranscriptionResponse,
+    summary="Ubah rekaman suara menjadi teks",
+)
+async def transcribe_audio(
+    file: Annotated[UploadFile, File(description="Berkas audio rekaman suara")],
+    current_user: CurrentUser,
+) -> TranscriptionResponse:
+    """Terima berkas audio dan kembalikan teksnya.
+
+    Hasil transkripsi **tidak pernah** langsung disimpan sebagai transaksi.
+    Teksnya dikembalikan ke pengguna supaya bisa diperiksa dan dikoreksi
+    dulu — salah dengar angka ("lima puluh ribu" jadi "lima ribu") harus
+    diperbaiki pengguna sebelum jadi transaksi.
+
+    Penyedia suara ditentukan lewat ``STT_PROVIDER``:
+
+    - ``local`` (default): faster-whisper berjalan di komputer sendiri,
+      tanpa internet dan tanpa biaya;
+    - ``gemini``: mode online yang opsional. Berbeda dengan mode lokal,
+      mode ini **mengirim berkas audio ke luar perangkat** ke layanan
+      Google, jadi hanya boleh dipakai kalau pengguna menyetujuinya.
+    """
+    settings = get_settings()
+    nama_berkas = file.filename or "rekaman.wav"
+
+    # Baca sedikit lebih besar dari batas, supaya berkas yang lewat batas
+    # bisa ditolak dengan pesan yang jelas (bukan diterima diam-diam).
+    data = await file.read(settings.stt_max_upload_bytes + 1)
+
+    try:
+        stt_service.periksa_berkas(nama_berkas, len(data), settings=settings)
+        penyedia = buat_stt(settings)
+        # Transkripsi itu kerja berat di CPU. Dijalankan di thread terpisah
+        # supaya server tetap bisa melayani permintaan lain.
+        hasil = await run_in_threadpool(
+            stt_service.transkripsi,
+            data,
+            nama_berkas=nama_berkas,
+            penyedia=penyedia,
+        )
+    except STTError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    return TranscriptionResponse(
+        text=hasil.text,
+        provider=hasil.provider,
+        model=hasil.model,
+        language=hasil.language,
+        duration_seconds=hasil.duration_seconds,
+        filename=nama_berkas,
+        saved=False,
+        message="Mohon periksa dan koreksi teks ini sebelum disimpan sebagai transaksi.",
     )

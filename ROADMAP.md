@@ -42,7 +42,7 @@ Setiap tahap dirancang supaya:
 | 8 | Endpoint dashboard | ✅ Selesai | `c487ecc` |
 | 9 | Lapisan AI ekstraksi | ✅ Selesai | `f953d3c` |
 | 10 | Klarifikasi, konfirmasi, duplikat | ✅ Selesai | `723ad67` |
-| 11 | Suara ke teks (STT lokal) | ⬜ Belum | — |
+| 11 | Suara ke teks (STT lokal) | ✅ Selesai | menyusul |
 | 12 | Kerangka aplikasi Flutter | ⬜ Belum | — |
 | 13 | Flutter: input transaksi | ⬜ Belum | — |
 | 14 | Flutter: dashboard & grafik | ⬜ Belum | — |
@@ -601,7 +601,9 @@ mypy
 
 ---
 
-## Tahap 11 — Suara ke teks (STT lokal) ⬜
+## Tahap 11 — Suara ke teks (STT lokal) ✅
+
+**Status:** Selesai — commit (lihat riwayat git) "Tahap 11: transkripsi suara lokal dengan faster-whisper"
 
 **Tujuan:** Pengguna bisa mencatat transaksi dengan berbicara bahasa Indonesia, diproses di komputer sendiri tanpa biaya dan tanpa internet.
 
@@ -614,30 +616,55 @@ mypy
 - Pemuatan model sekali saja (tidak diulang setiap permintaan).
 - `tests/test_stt.py` — memakai berkas audio contoh kecil.
 
-**File terpengaruh:** `app/stt/whisper_local.py`, `app/stt/gemini_stt.py`, `app/stt/base.py`, `app/api/v1/transactions.py`, `app/core/config.py`, `tests/test_stt.py`, `tests/fixtures/audio/*.wav`
+**File terpengaruh:** `app/stt/__init__.py`, `app/stt/base.py`, `app/stt/whisper_local.py`, `app/stt/gemini_stt.py`, `app/services/stt_service.py`, `app/schemas/transcription.py`, `app/api/v1/transactions.py`, `app/core/config.py`, `app/core/exceptions.py`, `tests/test_stt.py`, `tests/fixtures/audio/rekaman_uang.wav`, `tests/fixtures/audio/rekaman_angka.wav`, `requirements.txt`, `pyproject.toml`, `.env.example`
 
 **Perintah yang dijalankan:**
 ```bash
-pip install faster-whisper
+pip install faster-whisper python-multipart
 pytest tests/test_stt.py -v
+pytest -q
 ruff check .
+ruff format --check .
+mypy
 ```
 
 **Hasil yang diharapkan:** Berkas audio bahasa Indonesia berubah menjadi teks yang bisa dikoreksi pengguna.
 
+**Catatan implementasi:**
+- Endpoint baru `POST /api/v1/transactions/transcribe` (multipart, field `file`). Endpoint ini **tidak pernah** menyimpan apa pun: jawabannya cuma teks, dan field `saved` selalu `false`. Teks yang sudah dikoreksi pengguna masuk lewat alur biasa (`POST /transactions/from-text`).
+- Dua penyedia: `local` (faster-whisper, default, offline) dan `gemini` (opsional, online). Mode Gemini **mengirim berkas audio ke luar perangkat** — karena itu hanya dipakai kalau `STT_PROVIDER=gemini`, dan kuncinya wajib diisi (`GeminiSTT` menolak dengan pesan Indonesia kalau `GEMINI_API_KEY` kosong).
+- Batas masukan ditegakkan di `app/services/stt_service.py`: format berkas harus salah satu dari `STT_ALLOWED_EXTENSIONS` (default 8 format audio, termasuk WAV/MP3/M4A/OGG/OPUS/WEBM/FLAC) dan ukuran tidak boleh melebihi `STT_MAX_UPLOAD_BYTES` (default 15 MB). Format salah → **415**, terlalu besar → **413**, kosong → **422**, semuanya dengan pesan bahasa Indonesia.
+- Model **dimuat sekali** dan dipakai bersama. Cache-nya di `app/stt/whisper_local.py` dengan kunci (nama model, perangkat, tipe komputasi), jadi permintaan berikutnya tidak mengunduh atau memuat ulang model.
+- Decode audio dilakukan sendiri (`_decode_audio`) memakai `av`, lalu larik 16 kHz mono dikirim ke model. Alasannya: `faster-whisper 1.2.1` memanggil `av.open(..., metadata_errors="ignore")`, sedangkan `av 19.x` sudah menghapus parameter itu — decode sendiri membuat backend tidak bergantung pada satu versi `av`.
+- Rekaman yang rusak tidak membuat server berhenti: error dari model ditangkap dan diterjemahkan jadi `STTError` 422 ("Berkas audio tidak bisa dibaca…").
+- Berkas audio contoh diambil dari dataset **FLEURS** (lisensi CC BY 4.0, `google/fleurs`, bahasa `id_id`): `rekaman_uang.wav` ("Uang dapat ditukar di satu-satunya bank…") dan `rekaman_angka.wav` (mengandung angka 8 dan 30). Keduanya dipangkas heningnya dan tetap mono 16 kHz.
+- Tes integrasi dengan model sungguhan memakai model `base` dan **hanya jalan kalau** `STT_RUN_MODEL_TEST=1` diatur (model diunduh sekali dari Hugging Face, ±145 MB). Tes lain memakai model tiruan, jadi tidak butuh internet maupun kunci API.
+
+**Ukuran model faster-whisper yang sebenarnya** (dicek langsung ke Hugging Face, total berkas model):
+
+| Model | Ukuran | Catatan |
+|---|---|---|
+| `tiny` | 76 MB | paling cepat, paling sering salah dengar |
+| `base` | 145 MB | dipakai tes integrasi |
+| `small` | 484 MB | **bawaan aplikasi** (`STT_MODEL=small`) |
+| `medium` | 1.528 GB | akurat, berat untuk CPU |
+| `large-v3` | 3.087 GB | paling akurat, paling berat |
+
+Model diunduh **sekali** dari Hugging Face lalu di-cache; setelah itu mode `local` berjalan tanpa internet. Kalau model belum terunduh, pemakaian pertama butuh koneksi internet — pesan errornya menyebutkan hal itu.
+
 **Kriteria terima:**
-- [ ] Berkas audio contoh menghasilkan teks yang bisa dibaca
-- [ ] Berkas terlalu besar atau formatnya salah ditolak dengan pesan bahasa Indonesia
-- [ ] Berkas rusak tidak membuat server berhenti (error tertangani)
-- [ ] Model dimuat sekali, bukan setiap permintaan
-- [ ] Mode `local` berjalan **tanpa internet**
-- [ ] Transkripsi tidak langsung disimpan sebagai transaksi — harus lewat koreksi & konfirmasi
-- [ ] Kalau paket atau model gagal dipasang, dicatat apa adanya di laporan (termasuk ukuran model yang sebenarnya)
-- [ ] Tes lulus
+- [x] Berkas audio contoh menghasilkan teks yang bisa dibaca (dicek dengan model `base`: "…dapat ditukar di satu-satunya bang di kepulohan yang terletak di standi di seberang Toko FIC West")
+- [x] Berkas terlalu besar atau formatnya salah ditolak dengan pesan bahasa Indonesia (413 / 415)
+- [x] Berkas rusak tidak membuat server berhenti (error tertangani, 422)
+- [x] Model dimuat sekali, bukan setiap permintaan (tes `test_model_dimuat_sekali_saja`)
+- [x] Mode `local` berjalan **tanpa internet** setelah model terunduh sekali
+- [x] Transkripsi tidak langsung disimpan sebagai transaksi — harus lewat koreksi & konfirmasi (tes `test_endpoint_transkripsi_tidak_menyimpan_transaksi`)
+- [x] Paket & model dipasang, ukuran model yang sebenarnya dicatat di atas
+- [x] Tes lulus
 
 **Pesan commit:** `Tahap 11: transkripsi suara lokal dengan faster-whisper`
 
-**Batasan:** Mutu transkripsi bergantung pada model dan mutu rekaman. Angka yang salah dengar tetap terlindungi karena teks selalu dikoreksi dulu dan jumlah divalidasi kode.
+**Batasan:** Mutu transkripsi bergantung pada model dan mutu rekaman. Angka yang salah dengar tetap terlindungi karena teks selalu dikoreksi dulu dan jumlah divalidasi kode. Yang **belum** terbukti: mutu model `small` (bawaan) pada bahasa Indonesia di perangkat keras yang varied — yang diuji hanya model `base` pada satu mesin. Berkas contoh untuk tes diambil dari dataset publik (FLEURS), bukan rekaman suara pribadi.
 
 ---
 

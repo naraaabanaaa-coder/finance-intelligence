@@ -38,6 +38,13 @@ disallow_untyped_defs = true
 module = ["tests.*"]
 ignore_errors = true
 
+# Paket pihak ketiga untuk suara tidak punya anotasi tipe (py.typed), jadi mypy
+# tidak bisa menganalisisnya. Modul-modul ini dipakai lewat import di
+# dalam fungsi, dan errornya sudah ditangani sebagai STTError.
+[[tool.mypy.overrides]]
+module = ["faster_whisper.*", "ctranslate2.*", "av.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"

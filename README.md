@@ -2,7 +2,7 @@
 
 Aplikasi keuangan pribadi **Android-first** dengan kecerdasan buatan: dashboard keuangan pintar, prediksi arus kas, analisis pengeluaran, dan input transaksi lewat teks atau suara bahasa Indonesia.
 
-> **Status:** Tahap 9 — lapisan AI ekstraksi selesai. Teks bahasa Indonesia bisa diubah menjadi kandidat transaksi yang sudah divalidasi kode. Belum ada ringkasan naratif AI, prediksi, analisis, suara, atau aplikasi Android.
+> **Status:** Tahap 11 — input suara selesai. Rekaman berbahasa Indonesia bisa diubah menjadi teks **di komputer sendiri** (faster-whisper, tanpa internet dan tanpa biaya), lalu teksnya dikoreksi pengguna sebelum jadi transaksi. Belum ada ringkasan naratif AI, prediksi, analisis, atau aplikasi Android.
 > Lihat [ROADMAP.md](ROADMAP.md) untuk urutan tahap berikutnya.
 
 ## Empat modul inti
@@ -91,6 +91,7 @@ Dokumentasi API otomatis tersedia di `http://127.0.0.1:8000/docs`.
 | `POST` | `/api/v1/categories/{id}/archive` | Arsipkan kategori |
 | `POST` | `/api/v1/categories/{id}/unarchive` | Kembalikan kategori dari arsip |
 | `POST` | `/api/v1/transactions/parse` | Ubah teks bebas jadi kandidat transaksi (AI) |
+| `POST` | `/api/v1/transactions/transcribe` | Ubah rekaman suara jadi teks (faster-whisper lokal, belum disimpan) |
 | `POST` | `/api/v1/transactions/from-text` | Catat transaksi dari teks: buat draf, lalu tanyakan yang ambigu |
 | `POST` | `/api/v1/transactions` | Buat transaksi (manual) |
 | `GET` | `/api/v1/transactions` | Daftar transaksi |
@@ -172,6 +173,31 @@ Endpoint yang butuh login memakai header:
 ```
 Authorization: Bearer <access_token>
 ```
+
+### Mencatat transaksi lewat suara
+
+`POST /api/v1/transactions/transcribe` menerima berkas rekaman dan
+mengembalikan **teksnya saja**. Endpoint ini tidak menyimpan apa pun — field
+`saved` selalu `false`, karena teks hasil transkripsi bisa salah dengar
+(lima puluh ribu jadi lima ribu). Teksnya ditampilkan ke pengguna untuk
+dikoreksi dulu, lalu dikirim ulang ke `POST /api/v1/transactions/from-text`.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/transactions/transcribe \
+  -H "Authorization: Bearer <access_token>" \
+  -F "file=@rekaman.wav"
+```
+
+Mode bawaan adalah **lokal**: faster-whisper berjalan di komputer sendiri.
+Model diunduh sekali dari Hugging Face (`STT_MODEL=small`, sekitar 484 MB),
+lalu di-cache — sesudah itu tidak butuh internet dan tidak ada biaya.
+
+Batas masukannya: format berkas harus salah satu dari WAV/MP3/M4A/OGG/OPUS/
+WEBM/FLAC (`STT_ALLOWED_EXTENSIONS`), dan ukuran maksimal 15 MB
+(`STT_MAX_UPLOAD_BYTES`). Format salah dijawab **415**, terlalu besar **413**.
+
+Mode online (`STT_PROVIDER=gemini`) tersedia sebagai pilihan, tapi berkasnya
+dikirim ke layanan Google — pakai hanya kalau pengguna menyetujuinya.
 
 ### Mengubah bentuk database
 

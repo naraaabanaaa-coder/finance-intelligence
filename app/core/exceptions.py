@@ -39,6 +39,13 @@ _STATUS_TO_CODE: dict[int, ErrorCode] = {
     status.HTTP_403_FORBIDDEN: ErrorCode.FORBIDDEN,
     status.HTTP_404_NOT_FOUND: ErrorCode.NOT_FOUND,
     status.HTTP_409_CONFLICT: ErrorCode.CONFLICT,
+    # Unggahan terlalu besar dan format yang tidak didukung: kode yang paling
+    # tepat tetap VALIDATION_ERROR (masukan pengguna yang bermasalah).
+    status.HTTP_413_REQUEST_ENTITY_TOO_LARGE: ErrorCode.VALIDATION_ERROR,
+    status.HTTP_415_UNSUPPORTED_MEDIA_TYPE: ErrorCode.VALIDATION_ERROR,
+    # Data yang tidak bisa diproses (misalnya rekaman suara yang rusak):
+    # tetap masukan pengguna yang bermasalah, bukan kegagalan server.
+    status.HTTP_422_UNPROCESSABLE_ENTITY: ErrorCode.VALIDATION_ERROR,
     status.HTTP_429_TOO_MANY_REQUESTS: ErrorCode.RATE_LIMITED,
     # 503 dipakai khusus saat fitur AI tidak bisa dipakai. Kodenya
     # AI_UNAVAILABLE supaya aplikasi tahu harus menawarkan input manual.

@@ -67,9 +67,31 @@ class Settings(BaseSettings):
     llm_max_text_length: int = Field(default=500, ge=10, le=4000)
 
     # --- Speech-to-text ---
+    # Penyedia transkripsi: "local" (faster-whisper, offline, default) atau
+    # "gemini" (online, opsional).
     stt_provider: str = "local"
+    # Ukuran model faster-whisper: tiny, base, small, medium, large-v3.
+    # Ukuran unduhannya berbeda-beda; tiny sekitar 75 MB, small sekitar 486 MB.
     stt_model: str = "small"
+    # Bahasa yang dikenali model. Default bahasa Indonesia.
     stt_language: str = "id"
+    # Perangkat yang dipakai: "cpu" atau "cuda". "auto" mencoba CUDA lalu CPU.
+    stt_device: str = "auto"
+    # Tipe komputasi: "int8" (ringan untuk CPU), "float16", "float32".
+    stt_compute_type: str = "int8"
+    # Batas ukuran berkas audio yang boleh diunggah, dalam byte.
+    stt_max_upload_bytes: int = Field(default=15_000_000, ge=1000)
+    # Format berkas audio yang diterima, dipisah tanda koma.
+    stt_allowed_extensions: str = ".wav,.mp3,.m4a,.ogg,.oga,.opus,.webm,.flac"
+    # Batas waktu satu proses transkripsi, dalam detik.
+    stt_timeout_seconds: float = Field(default=120.0, gt=0, le=1800)
+
+    @property
+    def stt_allowed_extension_set(self) -> set[str]:
+        """Format berkas audio yang diterima, dalam huruf kecil dan ber titik."""
+        return {
+            item.strip().lower() for item in self.stt_allowed_extensions.split(",") if item.strip()
+        }
 
     @property
     def is_development(self) -> bool:

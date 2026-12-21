@@ -656,6 +656,33 @@ Perhatikan: `balance_minor` **dihitung backend**, tidak disimpan. Aplikasi tidak
 
 Filter yang direncanakan untuk `GET /transactions`: `from`, `to`, `type`, `category_id`, `account_id`, `status`, `q` (pencarian teks), `limit`, `offset`.
 
+#### Contoh: `POST /transactions/transcribe` (Tahap 11)
+
+Permintaan (multipart/form-data, field `file`):
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/transactions/transcribe \
+  -H "Authorization: Bearer <token>" \
+  -F "file=@rekaman.wav"
+```
+
+Jawaban:
+
+```json
+{
+  "text": "makan bakso lima puluh ribu",
+  "provider": "local",
+  "model": "small",
+  "language": "id",
+  "duration_seconds": 3.5,
+  "filename": "rekaman.wav",
+  "saved": false,
+  "message": "Mohon periksa dan koreksi teks ini sebelum disimpan sebagai transaksi."
+}
+```
+
+Endpoint ini **tidak pernah menyimpan apa pun**. Field `saved` selalu `false`: teks yang sudah dikoreksi pengguna dikirim ulang lewat `POST /transactions/from-text`. Batas masukan (format berkas dan ukuran maksimum) ditegakkan backend; format yang tidak didukung dijawab **415**, berkas terlalu besar **413**.
+
 #### Contoh: `POST /transactions/parse`
 
 Permintaan:
@@ -1495,9 +1522,9 @@ Versi yang sudah terpasang dan teruji ada di `requirements.txt`. Tabel berikut m
 | `argon2-cffi` | Hash kata sandi Argon2id | ✅ Terpasang (Tahap 4) |
 | `pyjwt` | Membuat & memeriksa JWT — **dipilih** pada Tahap 4 (ringkas, tanpa butuh `cryptography` untuk HS256) | ✅ Terpasang (Tahap 4) |
 | `email-validator` | Validasi alamat email untuk Pydantic | ✅ Terpasang (Tahap 4) |
-| `python-multipart` | Menerima unggahan berkas (audio) | Belum (Tahap 11) |
+| `python-multipart` | Menerima unggahan berkas (audio) | ✅ Terpasang (Tahap 11) |
 | `httpx` | Memanggil API Gemini | ✅ Terpasang (Tahap 2, dipakai juga oleh TestClient) |
-| `faster-whisper` | Transkripsi suara lokal | Belum (Tahap 11) |
+| `faster-whisper` | Transkripsi suara lokal | ✅ Terpasang (Tahap 11) |
 | `python-dateutil` | Penguraian tanggal dalam bahasa alami | Belum (Tahap 9) |
 | `pytest`, `pytest-cov` | Pengujian | ✅ Terpasang (Tahap 2) |
 | `ruff` | Lint & format | ✅ Terpasang (Tahap 2) |
@@ -1506,7 +1533,7 @@ Versi yang sudah terpasang dan teruji ada di `requirements.txt`. Tabel berikut m
 
 **Catatan soal Python 3.14 — sudah diverifikasi (Tahap 2, 2026-02-15):** kekhawatiran bahwa sebagian paket belum mendukung Python 3.14 **ternyata tidak terjadi**. Seluruh dependensi backend terpasang dan berjalan di Python 3.14.3 pada mesin pengembangan; semua wheel berlabel `cp314` atau `py3-none-any`, sehingga tidak ada yang perlu dikompilasi dari sumber. Versi yang terpasang dan teruji dipatok di `requirements.txt`. Kalau di mesin lain nanti muncul masalah pemasangan, jalan keluarnya tetap sama: memakai versi paket yang lebih baru, atau menyiapkan venv Python 3.12/3.13.
 
-**Catatan ukuran:** `faster-whisper` mengunduh berkas model yang ukurannya berbeda-beda per pilihan model (`STT_MODEL=small` di `.env.example`). Ukuran tepatnya **perlu diverifikasi** saat pemasangan.
+**Catatan ukuran (sudah diverifikasi, Tahap 11):** `faster-whisper` mengunduh berkas model yang ukurannya berbeda-beda per pilihan model. Ukuran yang benar (dicek langsung ke Hugging Face): `tiny` 76 MB, `base` 145 MB, `small` 484 MB, `medium` 1.528 GB, `large-v3` 3.087 GB. Bawaan aplikasi adalah `small` (484 MB). Model diunduh sekali lalu di-cache; setelah itu mode lokal jalan tanpa internet.
 
 ### 11.2 Aplikasi Flutter
 
@@ -1662,8 +1689,8 @@ Dikumpulkan di satu tempat supaya tidak terlupa. **Tidak satu pun angka di bawah
 | 2 | Kuota gratis Gemini & syaratnya | ✅ Dicek (Tahap 9): tier gratis ada tanpa biaya token; batas per model tidak dipatok sebagai angka tetap, aplikasi memakai batas sendiri |
 | 3 | Harga Gemini kalau kuota habis | ✅ Dicek (Tahap 9): $0,30/1 juta token input dan $2,50/1 juta token output (standar); Batch/Flex setengahnya |
 | 4 | Ketentuan penggunaan data Gemini | ✅ Dicek (Tahap 9): tier gratis boleh dibaca pemeriksa manusia dan dipakai untuk pengembangan produk; tier berbayar tidak dipakai untuk memperbaiki produk |
-| 5 | Ukuran & kecepatan model faster-whisper | Tahap 11 |
-| 6 | Apakah `faster-whisper` berjalan lancar di Python 3.14 | Tahap 11 |
+| 5 | Ukuran & kecepatan model faster-whisper | ✅ Dicek (Tahap 11): ukuran model `tiny` 76 MB, `base` 145 MB, `small` 484 MB, `medium` 1.528 GB, `large-v3` 3.087 GB; bawaan `small`; model di-cache setelah unduhan pertama |
+| 6 | Apakah `faster-whisper` berjalan lancar di Python 3.14 | ✅ Dicek (Tahap 11): `faster-whisper 1.2.1` + `av 19.1.0` + `ctranslate2 4.9.4` jalan di Python 3.14.3. Catatan: `faster-whisper 1.2.1` memanggil `av.open(..., metadata_errors=...)` yang sudah dihapus di `av 19.x`, jadi backend mendekode audio sendiri (`app/stt/whisper_local.py::_decode_audio`) |
 | 7 | Versi paket Python & Flutter yang benar-benar tersedia | ✅ Paket Python **sudah** dipatok di `requirements.txt` (Tahap 2). Paket Flutter diperiksa di Tahap 12 |
 | 8 | Biaya pendaftaran Google Play Store | Tahap 17 |
 | 9 | Opsi & harga hosting backend | Tahap 17 |
