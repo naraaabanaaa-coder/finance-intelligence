@@ -1,0 +1,32 @@
+# =====================================================================
+# Dependensi ringan backend untuk Render Free (512 MB RAM) + Neon
+#
+# Sengaja TIDAK menyertakan faster-whisper / ctranslate2 / av / numpy
+# (gunakan STT_PROVIDER=gemini) dan dependensi tes/lint agar image kecil,
+# build cepat, dan tidak kehabisan memori (OOM).
+# =====================================================================
+
+# --- Kerangka API ---
+fastapi==0.168.1
+uvicorn[standard]==0.57.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+
+# --- Database (PostgreSQL Neon) ---
+sqlalchemy==2.1.10
+alembic==1.20.1
+psycopg[binary]
+
+# --- HTTP klien untuk AI (Gemini, Claude, OpenAI) & STT Gemini ---
+httpx==0.29.0
+
+# --- Keamanan ---
+argon2-cffi==25.1.0
+pyjwt==2.15.1
+email-validator==2.4.0
+
+# --- Unggahan berkas (suara) ---
+python-multipart==0.0.37
+
+# --- Zona waktu ---
+tzdata==2026.6

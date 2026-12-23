@@ -1,5 +1,10 @@
 import 'package:finance_intelligence/core/router/app_router.dart';
 import 'package:finance_intelligence/core/theme/app_theme.dart';
+import 'package:finance_intelligence/data/account/account_data_repository.dart';
+import 'package:finance_intelligence/data/analysis/analysis_repository.dart';
+import 'package:finance_intelligence/data/forecast/forecast_repository.dart';
+import 'package:finance_intelligence/data/storage/ai_settings_storage.dart';
+import 'package:finance_intelligence/data/transactions/dashboard_repository.dart';
 import 'package:finance_intelligence/data/transactions/transaction_repository.dart';
 import 'package:finance_intelligence/features/auth/auth_controller.dart';
 import 'package:finance_intelligence/features/input/dashboard_refresh_notifier.dart';
@@ -15,6 +20,11 @@ class FinanceIntelligenceApp extends StatefulWidget {
     required this.transactionRepository,
     required this.refreshNotifier,
     required this.voiceRecorderFactory,
+    this.aiSettingsStorage,
+    this.dashboardRepository,
+    this.analysisRepository,
+    this.forecastRepository,
+    this.accountDataRepository,
     super.key,
   });
 
@@ -29,6 +39,15 @@ class FinanceIntelligenceApp extends StatefulWidget {
   /// Pabrik perekam suara. Dibuat per layar supaya perekam bisa dibuang
   /// bersama layarnya.
   final VoiceRecorder Function() voiceRecorderFactory;
+
+  /// Penyimpanan pengaturan AI (penyedia + kunci API milik pengguna).
+  final AISettingsStorage? aiSettingsStorage;
+
+  /// Repositori opsional untuk layar Tahap 14–17.
+  final DashboardRepository? dashboardRepository;
+  final AnalysisRepository? analysisRepository;
+  final ForecastRepository? forecastRepository;
+  final AccountDataRepository? accountDataRepository;
 
   @override
   State<FinanceIntelligenceApp> createState() => _FinanceIntelligenceAppState();
@@ -45,6 +64,11 @@ class _FinanceIntelligenceAppState extends State<FinanceIntelligenceApp> {
       transactionRepository: widget.transactionRepository,
       refreshNotifier: widget.refreshNotifier,
       voiceRecorderFactory: widget.voiceRecorderFactory,
+      aiSettingsStorage: widget.aiSettingsStorage,
+      dashboardRepository: widget.dashboardRepository,
+      analysisRepository: widget.analysisRepository,
+      forecastRepository: widget.forecastRepository,
+      accountDataRepository: widget.accountDataRepository,
     );
   }
 

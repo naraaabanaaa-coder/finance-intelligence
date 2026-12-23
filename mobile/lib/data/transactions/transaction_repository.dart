@@ -86,7 +86,10 @@ class TransactionRepository {
       final response = await _apiClient.dio.post<Map<String, dynamic>>(
         '/transactions/transcribe',
         data: formData,
-        options: Options(contentType: 'multipart/form-data'),
+        options: Options(
+          contentType: 'multipart/form-data',
+          receiveTimeout: const Duration(seconds: 120),
+        ),
       );
       return TranscriptionModel.fromJson(response.data!);
     } on DioException catch (error) {
@@ -113,6 +116,7 @@ class TransactionRepository {
           'confirm': false,
           'split': split,
         },
+        options: Options(receiveTimeout: const Duration(seconds: 45)),
       );
       return FromTextResult.fromJson(response.data!);
     } on DioException catch (error) {

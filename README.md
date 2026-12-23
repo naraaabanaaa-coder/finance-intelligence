@@ -27,7 +27,7 @@ Aplikasi keuangan pribadi **Android-first** dengan kecerdasan buatan: dashboard 
 | Aplikasi Android | Flutter (Dart) |
 | Backend | Python + FastAPI |
 | Database | SQLite (tahap awal) → PostgreSQL (saat rilis) |
-| AI | Gemini API — hanya ekstraksi & ringkasan |
+| AI | Gemini, Claude, atau ChatGPT — hanya ekstraksi & ringkasan |
 | Suara ke teks | faster-whisper (lokal, gratis) |
 | Tes | pytest |
 
@@ -122,6 +122,30 @@ curl -X POST http://127.0.0.1:8000/api/v1/transactions/parse \
 Kalau `GEMINI_API_KEY` belum diisi, endpoint membalas `AI_UNAVAILABLE` dan
 menyarankan input manual. Batas pemakaian harian diatur lewat
 `LLM_MAX_REQUESTS_PER_DAY`.
+
+### Memilih penyedia AI sendiri (Gemini, Claude, atau ChatGPT)
+
+Aplikasi Android punya layar **Pengaturan AI**. Di sana pengguna memilih
+penyedia yang mau dipakai — Google Gemini, Claude (Anthropic), atau ChatGPT
+(OpenAI) — lalu memasukkan kunci API miliknya sendiri.
+
+Kunci disimpan **di perangkat** (Keystore Android, `flutter_secure_storage`),
+bukan di server. Saat ada permintaan yang memang butuh AI, kunci itu dikirim
+saja sebagai header dan dipakai untuk satu permintaan itu:
+
+```
+X-AI-Provider: gemini | claude | openai
+X-AI-Key: <kunci API pengguna>
+```
+
+Backend **tidak pernah** menyimpan kunci itu di database dan tidak pernah
+menulisnya ke log. Kalau header tidak ada, backend memakai `GEMINI_API_KEY`
+miliknya sendiri seperti biasa — jadi kedua cara ini bisa dipakai bersamaan.
+
+Ini juga yang membuat kunci AI bisa dipakai di HP: kunci **tidak pernah**
+ditanam di dalam APK. Kalau backend memakai kunci bawaannya, HP harus bisa
+menjangkau server itu (lihat cara menjalankan backend di bagian aplikasi
+Android).
 
 ### Mencatat transaksi dari teks, lalu menjawab pertanyaannya
 

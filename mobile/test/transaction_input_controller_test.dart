@@ -265,6 +265,49 @@ void main() {
       expect(controller.splitParts, hasLength(2));
       expect(controller.draftTransactions, isEmpty);
     });
+
+    test('pengguna bisa menghapus satu draf dari hasil input banyak data',
+        () async {
+      final draf1 = _draf(id: 't_1', description: 'baso', amountMinor: 5000);
+      final draf2 =
+          _draf(id: 't_2', description: 'jalan jalan', amountMinor: 80000);
+      final draf3 = _draf(id: 't_3', description: 'hadiah', amountMinor: 70000);
+
+      when(
+        () => repository.createFromText(
+          text: any(named: 'text'),
+          accountId: any(named: 'accountId'),
+          split: true,
+        ),
+      ).thenAnswer(
+        (_) async => FromTextResult(
+          status: 'ready',
+          statusLabel: 'Siap disimpan',
+          message: '3 transaksi siap disimpan.',
+          transactions: [draf1, draf2, draf3],
+        ),
+      );
+      when(() => repository.deleteTransaction('t_2'))
+          .thenAnswer((_) async {});
+
+      await controller.loadMetadata();
+      await controller.submitText(
+        'baso 5000, jalan jalan 80000,hadiah 70000',
+        split: true,
+      );
+
+      expect(controller.step, InputStep.confirm);
+      expect(controller.draftTransactions, hasLength(3));
+
+      await controller.removeDraft('t_2');
+
+      verify(() => repository.deleteTransaction('t_2')).called(1);
+      expect(
+        controller.draftTransactions.map((t) => t.id).toList(),
+        ['t_1', 't_3'],
+      );
+      expect(controller.step, InputStep.confirm);
+    });
   });
 
   group('AI tidak tersedia', () {
@@ -315,14 +358,21 @@ void main() {
 // Bantuan
 // ---------------------------------------------------------------------------
 
-TransactionModel _draf({String status = 'draft', bool isCounted = false}) {
+TransactionModel _draf({
+  String id = 't_1',
+  String status = 'draft',
+  bool isCounted = false,
+  String? description,
+  int amountMinor = 5000,
+}) {
   return TransactionModel(
-    id: 't_1',
+    id: id,
     status: status,
     statusLabel: status == 'saved' ? 'Tersimpan' : 'Belum disimpan',
     type: 'expense',
     typeLabel: 'Pengeluaran',
-    amountMinor: 5000,
+    amountMinor: amountMinor,
+    description: description,
     currency: 'IDR',
     occurredAt: DateTime(2026, 12, 21),
     timezone: 'Asia/Jakarta',

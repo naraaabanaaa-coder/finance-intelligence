@@ -75,6 +75,44 @@ class HomeScreen extends StatelessWidget {
               icon: const Icon(Icons.add),
               label: const Text('Catat Transaksi'),
             ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () => context.push('/dashboard'),
+              icon: const Icon(Icons.dashboard_outlined),
+              label: const Text('Dashboard Keuangan'),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => context.push('/transactions'),
+                  icon: const Icon(Icons.list_alt, size: 18),
+                  label: const Text('Transaksi'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => context.push('/analysis'),
+                  icon: const Icon(Icons.analytics_outlined, size: 18),
+                  label: const Text('Analisis'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => context.push('/forecast'),
+                  icon: const Icon(Icons.trending_up, size: 18),
+                  label: const Text('Prediksi'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => context.push('/privacy'),
+                  icon: const Icon(Icons.privacy_tip_outlined, size: 18),
+                  label: const Text('Privasi & Data'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => context.push('/settings/ai'),
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                  label: const Text('Pengaturan AI'),
+                ),
+              ],
+            ),
             const SizedBox(height: 16),
             Card(
               child: Padding(

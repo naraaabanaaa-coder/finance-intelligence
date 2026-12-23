@@ -235,12 +235,18 @@ class _TransactionInputScreenState extends State<TransactionInputScreen> {
         const SizedBox(height: 14),
         TextField(
           controller: _textController,
-          maxLines: 3,
+          maxLines: 5,
           minLines: 2,
+          keyboardType: TextInputType.multiline,
+          textInputAction: TextInputAction.newline,
           onChanged: controller.updateRawText,
           decoration: const InputDecoration(
             labelText: 'Tulis transaksi Anda',
-            hintText: 'Contoh: beli bakso 5000\natau: gaji masuk 5 juta',
+            hintText:
+                'Contoh:\nbaso 5000, jalan jalan 80000, hadiah 70000\natau pisahkan dengan Enter',
+            helperText:
+                'Bisa memasukkan beberapa data sekaligus, pisahkan dengan tanda koma (,) atau Enter.',
+            helperMaxLines: 2,
           ),
         ),
         const SizedBox(height: 16),
@@ -420,11 +426,31 @@ class _TransactionInputScreenState extends State<TransactionInputScreen> {
     }
 
     final remaining = controller.openClarifications.length;
+    final targetDraft = controller.draftTransactions.isEmpty
+        ? null
+        : controller.draftTransactions.firstWhere(
+            (tx) => tx.id == question.transactionId,
+            orElse: () => controller.draftTransactions.first,
+          );
+    final draftIndex = targetDraft == null
+        ? -1
+        : controller.draftTransactions
+            .indexWhere((tx) => tx.id == targetDraft.id);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (controller.draftTransactions.isNotEmpty) ...[
-          _DraftSummaryCard(transaction: controller.draftTransactions.first),
+        if (targetDraft != null) ...[
+          if (controller.draftTransactions.length > 1 && draftIndex >= 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                'Transaksi ${draftIndex + 1} dari ${controller.draftTransactions.length}',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+              ),
+            ),
+          _DraftSummaryCard(transaction: targetDraft),
           const SizedBox(height: 16),
         ],
         Card(
@@ -600,8 +626,23 @@ class _TransactionInputScreenState extends State<TransactionInputScreen> {
           ),
           const SizedBox(height: 14),
         ],
+        if (controller.draftTransactions.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              '${controller.draftTransactions.length} transaksi siap disimpan',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+          ),
         for (final tx in controller.draftTransactions) ...[
-          _DraftSummaryCard(transaction: tx),
+          _DraftSummaryCard(
+            transaction: tx,
+            onDelete: controller.isBusy
+                ? null
+                : () => controller.removeDraft(tx.id),
+          ),
           const SizedBox(height: 12),
         ],
         const SizedBox(height: 8),
@@ -811,9 +852,13 @@ class _TransactionInputScreenState extends State<TransactionInputScreen> {
 }
 
 class _DraftSummaryCard extends StatelessWidget {
-  const _DraftSummaryCard({required this.transaction});
+  const _DraftSummaryCard({
+    required this.transaction,
+    this.onDelete,
+  });
 
   final TransactionModel transaction;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -833,18 +878,31 @@ class _DraftSummaryCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Chip(
                   label: Text(transaction.typeLabel),
                   visualDensity: VisualDensity.compact,
                 ),
+                const Spacer(),
                 Text(
                   transaction.statusLabel,
                   style: textTheme.labelMedium?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
                 ),
+                if (onDelete != null) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    onPressed: onDelete,
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: 20,
+                      color: colorScheme.error,
+                    ),
+                    tooltip: 'Hapus draf ini',
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 8),

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Protocol
@@ -65,6 +66,9 @@ _NAMA_HARI = {
     "minggu": 6,
     "ahad": 6,
 }
+
+# Batas jumlah item transaksi dalam satu kali input gabungan (pisah koma / baris baru).
+MAX_BATCH_ENTRIES = 20
 
 # Nama bulan dalam bahasa Indonesia.
 _NAMA_BULAN = {
@@ -161,6 +165,8 @@ class ExtractionResult:
     # Kalau teksnya memuat lebih dari satu transaksi, hasil per transaksi ada
     # di sini. Statusnya ``needs_split`` — aplikasi menawarkan untuk memecah.
     parts: tuple[ExtractionResult, ...] = field(default_factory=tuple)
+    # Teks asal segmen ketika dipecah dari input banyak transaksi.
+    source_text: str | None = None
 
 
 # Status hasil ekstraksi.
@@ -328,6 +334,62 @@ def cocokkan_kategori(
             continue
         return item
     return None
+
+
+_POLA_AKHIR_BULAN_TANGGAL = re.compile(
+    r"(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)\s+\d{1,2}\s*$",
+    re.IGNORECASE,
+)
+_POLA_AWAL_TAHUN = re.compile(r"^\d{4}(?:\b|$)")
+
+
+def _adalah_tanggal_saja(teks: str, *, today: date) -> bool:
+    """True jika segmen hanya berupa keterangan tanggal tanpa isi transaksi."""
+    try:
+        parse_date_text(teks, today=today)
+    except DateParseError:
+        return False
+    return True
+
+
+def split_entry_segments(text: str, *, today: date | None = None) -> list[str]:
+    """Pecah input banyak transaksi yang dipisahkan tanda koma (,) atau baris baru.
+
+    Aturan yang dijaga:
+    - koma di dalam angka (``1,5 juta``, ``50,000``) tidak ikut dipecah;
+    - koma di dalam tanggal gaya ``Maret 14, 2025`` tidak ikut dipecah;
+    - keterangan tanggal tunggal setelah koma (``beli bakso 5000, kemarin``)
+      tetap digabung ke item sebelumnya;
+    - item kosong dan spasi berlebih dibuang.
+    """
+    acuan = today or date.today()
+    hasil: list[str] = []
+
+    for baris in re.split(r"\r?\n+", text or ""):
+        baris_bersih = baris.strip()
+        if not baris_bersih:
+            continue
+
+        # Koma yang TIDAK berada di antara dua digit dianggap pemisah item.
+        potongan_awal = [item.strip() for item in re.split(r"(?<!\d),|,(?!\d)", baris_bersih)]
+        potongan_baris: list[str] = []
+        for potongan in potongan_awal:
+            if not potongan:
+                continue
+            if potongan_baris and (
+                (
+                    _POLA_AKHIR_BULAN_TANGGAL.search(potongan_baris[-1])
+                    and _POLA_AWAL_TAHUN.match(potongan)
+                )
+                or _adalah_tanggal_saja(potongan, today=acuan)
+            ):
+                potongan_baris[-1] = f"{potongan_baris[-1]}, {potongan}"
+            else:
+                potongan_baris.append(potongan)
+
+        hasil.extend(potongan_baris)
+
+    return hasil
 
 
 def pecah_kandidat(candidate: ExtractionCandidate) -> list[ExtractionCandidate]:
@@ -572,7 +634,8 @@ def parse_text(
 
     if not client.is_enabled():
         raise ExtractionError(
-            "Fitur AI belum diaktifkan. Mohon isi GEMINI_API_KEY di konfigurasi aplikasi, "
+            "Fitur AI belum diaktifkan. Mohon isi kunci API di pengaturan AI pada "
+            "aplikasi, atau minta pengelola server mengisi GEMINI_API_KEY, "
             "sementara transaksi bisa dicatat lewat input manual.",
             code=ErrorCode.AI_UNAVAILABLE,
             status_code=503,
@@ -586,9 +649,26 @@ def parse_text(
     kategori = category_repository.list_categories(session, user_id=user_id, limit=200)
     daftar_kategori = [{"id": item.id, "name": item.name, "kind": item.kind} for item in kategori]
 
+    segmen = split_entry_segments(teks, today=today)
+    if len(segmen) > MAX_BATCH_ENTRIES:
+        raise ExtractionError(
+            f"Maksimal {MAX_BATCH_ENTRIES} transaksi sekaligus dalam satu kali input. "
+            "Mohon bagi menjadi beberapa bagian."
+        )
+
+    teks_ai = teks
+    if len(segmen) > 1:
+        daftar_bernomor = "\n".join(f"{i}. {item}" for i, item in enumerate(segmen, start=1))
+        teks_ai = (
+            f"Terdapat {len(segmen)} item transaksi terpisah (dipisahkan koma atau baris baru). "
+            "Ekstrak SEMUA item secara terpisah ke dalam array transactions "
+            "dengan urutan yang sama:\n"
+            f"{daftar_bernomor}"
+        )
+
     try:
         candidate = client.extract_transaction(
-            text=teks,
+            text=teks_ai,
             categories=daftar_kategori,
             today=today,
             timezone=timezone,
@@ -596,9 +676,100 @@ def parse_text(
     except AIError as exc:
         raise _error_dari_ai(exc) from exc
 
-    pembanding = _jumlah_pembanding(session, user_id=user_id, tipe=candidate.type, today=today)
-
     bagian = pecah_kandidat(candidate)
+
+    if len(segmen) > 1:
+        # Jika AI melewati atau menggabungkan item, ekstrak ulang per segmen
+        # supaya semua data yang dimasukkan pengguna tetap terbaca.
+        pasangan_kandidat: list[tuple[str, ExtractionCandidate]] = []
+        if candidate.is_transaction and len(bagian) == len(segmen):
+            for teks_segmen, item in zip(segmen, bagian, strict=True):
+                kandidat_isi = (
+                    item
+                    if (item.description or "").strip()
+                    else item.model_copy(update={"description": teks_segmen})
+                )
+                pasangan_kandidat.append((teks_segmen, kandidat_isi))
+        else:
+            def _ekstrak_satu(teks_segmen: str) -> tuple[str, ExtractionCandidate]:
+                return teks_segmen, client.extract_transaction(
+                    text=teks_segmen,
+                    categories=daftar_kategori,
+                    today=today,
+                    timezone=timezone,
+                )
+
+            try:
+                # Jalankan fallback tiap segmen secara paralel supaya waktu tunggu
+                # tidak menumpuk (sebelumnya N kali berurutan).
+                with ThreadPoolExecutor(max_workers=min(len(segmen), 5)) as executor:
+                    hasil_sub = list(executor.map(_ekstrak_satu, segmen))
+            except AIError as exc:
+                raise _error_dari_ai(exc) from exc
+
+            for teks_segmen, sub in hasil_sub:
+                sub_bagian = pecah_kandidat(sub)
+                if not sub.is_transaction or not sub_bagian:
+                    pasangan_kandidat.append(
+                        (
+                            teks_segmen,
+                            ExtractionCandidate(is_transaction=True, description=teks_segmen),
+                        )
+                    )
+                    continue
+
+                for item in sub_bagian:
+                    kandidat_isi = (
+                        item
+                        if item.is_transaction
+                        else ExtractionCandidate(is_transaction=True, description=teks_segmen)
+                    )
+                    if not (kandidat_isi.description or "").strip():
+                        kandidat_isi = kandidat_isi.model_copy(update={"description": teks_segmen})
+                    pasangan_kandidat.append((teks_segmen, kandidat_isi))
+
+        hasil_bagian_multi: list[ExtractionResult] = []
+        for teks_segmen, item in pasangan_kandidat:
+            pembanding_bagian = _jumlah_pembanding(
+                session, user_id=user_id, tipe=item.type, today=today
+            )
+            hasil_satu = validasi_kandidat(
+                item,
+                kategori=kategori,
+                today=today,
+                timezone=timezone,
+                jumlah_pembanding=pembanding_bagian,
+            )
+            if hasil_satu.candidate is None:
+                hasil_satu = validasi_kandidat(
+                    ExtractionCandidate(is_transaction=True, description=teks_segmen),
+                    kategori=kategori,
+                    today=today,
+                    timezone=timezone,
+                    jumlah_pembanding=pembanding_bagian,
+                )
+            hasil_bagian_multi.append(
+                ExtractionResult(
+                    status=hasil_satu.status,
+                    candidate=hasil_satu.candidate,
+                    questions=hasil_satu.questions,
+                    raw_ai=hasil_satu.raw_ai,
+                    message=hasil_satu.message,
+                    source_text=teks_segmen,
+                )
+            )
+
+        return ExtractionResult(
+            status=STATUS_PERLU_DIPISAH,
+            parts=tuple(hasil_bagian_multi),
+            raw_ai=candidate.model_dump(exclude_none=True),
+            message=(
+                f"Ditemukan {len(hasil_bagian_multi)} transaksi. "
+                "Mohon izinkan memisahkannya supaya tiap transaksi dicatat sendiri."
+            ),
+        )
+
+    pembanding = _jumlah_pembanding(session, user_id=user_id, tipe=candidate.type, today=today)
 
     if len(bagian) > 1:
         # Teks memuat beberapa transaksi. Validasi tiap bagian secara terpisah
@@ -710,6 +881,7 @@ def _error_dari_ai(exc: AIError) -> ExtractionError:
 
 __all__ = [
     "ENTITAS_AI",
+    "MAX_BATCH_ENTRIES",
     "STATUS_BUKAN_TRANSAKSI",
     "STATUS_PERLU_DIPISAH",
     "STATUS_PERLU_DITANYAKAN",
@@ -728,5 +900,6 @@ __all__ = [
     "periksa_batas_harian",
     "parse_date_text",
     "parse_text",
+    "split_entry_segments",
     "validasi_kandidat",
 ]

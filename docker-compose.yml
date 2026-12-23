@@ -1,0 +1,74 @@
+# =====================================================================
+# Stack produksi Finance Intelligence AI untuk Oracle Cloud Always Free
+#
+# Berisi 3 layanan:
+#   - db    : PostgreSQL 16 (hanya diakses internal oleh api)
+#   - api   : Backend FastAPI + migrasi Alembic otomatis (port internal 8000)
+#   - caddy : Reverse proxy + HTTPS Let's Encrypt otomatis (port 80 & 443)
+# =====================================================================
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-finance}
+      POSTGRES_USER: ${POSTGRES_USER:-finance}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD di .env}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-finance} -d ${POSTGRES_DB:-finance}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      APP_ENV: production
+      APP_HOST: 0.0.0.0
+      APP_PORT: 8000
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-finance}:${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD di .env}@db:5432/${POSTGRES_DB:-finance}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - hf_cache:/home/appuser/.cache/huggingface
+    networks:
+      - internal
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Isi APP_DOMAIN di .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    networks:
+      - internal
+
+volumes:
+  pg_data:
+  hf_cache:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    driver: bridge

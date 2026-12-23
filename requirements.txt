@@ -15,8 +15,8 @@ pydantic-settings==2.16.4
 # --- Database ---
 sqlalchemy==2.1.10
 alembic==1.20.1
-# Driver PostgreSQL, dipakai saat pindah dari SQLite (Tahap 17):
-# psycopg[binary]
+# Driver PostgreSQL (Neon / produksi):
+psycopg[binary]
 
 # --- Keamanan ---
 argon2-cffi==25.1.0     # hash kata sandi Argon2id

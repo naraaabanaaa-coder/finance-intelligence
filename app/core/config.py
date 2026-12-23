@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     # Belum dipakai pada Tahap 2 (belum ada model). Sudah dibaca sekarang supaya
     # berkas .env yang sama tetap berlaku saat Tahap 3 dimulai.
     database_url: str = "sqlite:///./data/finance.db"
+    # Opsional: URL langsung (tanpa PgBouncer pooler) untuk migrasi Alembic di Neon.
+    database_url_unpooled: str = ""
 
     # --- Keamanan ---
     # Nilai contoh dari .env.example sengaja dikenali supaya aplikasi memberi
@@ -57,7 +59,7 @@ class Settings(BaseSettings):
     # Hanya untuk ekstraksi teks dan ringkasan. Tidak untuk menghitung uang.
     # Kosong berarti fitur AI dimatikan; aplikasi tetap berjalan dengan input manual.
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_model: str = "gemini-3.1-flash-lite"
     llm_max_requests_per_day: int = Field(default=200, ge=0)
     # Batas waktu satu panggilan AI, dalam detik. Pendek supaya aplikasi
     # tidak menggantung saat jaringan lambat.

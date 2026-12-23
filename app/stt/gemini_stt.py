@@ -62,7 +62,7 @@ class GeminiSTT:
         self,
         *,
         api_key: str,
-        model: str = "gemini-3.5-flash-lite",
+        model: str = "gemini-3.1-flash-lite",
         timeout_seconds: float = 60.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:

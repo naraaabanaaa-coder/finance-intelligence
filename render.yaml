@@ -1,0 +1,40 @@
+# Blueprint Render untuk Finance Intelligence AI (Gratis + Neon PostgreSQL)
+# Hubungkan repo GitHub Anda di Render -> Blueprints -> New Blueprint Instance.
+services:
+  - type: web
+    name: finance-intelligence-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile.render
+    region: singapore
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_TIMEZONE
+        value: Asia/Jakarta
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "30"
+      - key: REFRESH_TOKEN_EXPIRE_DAYS
+        value: "14"
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.1-flash-lite
+      - key: LLM_MAX_REQUESTS_PER_DAY
+        value: "200"
+      - key: LLM_TIMEOUT_SECONDS
+        value: "15"
+      - key: LLM_MAX_TEXT_LENGTH
+        value: "500"
+      - key: STT_PROVIDER
+        value: gemini
+      - key: STT_LANGUAGE
+        value: id
+      - key: STT_TIMEOUT_SECONDS
+        value: "120"

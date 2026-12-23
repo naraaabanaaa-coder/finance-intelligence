@@ -1,0 +1,8 @@
+{$APP_DOMAIN} {
+    # Batas unggahan audio STT (default backend 15 MB, beri sedikit ruang header).
+    request_body {
+        max_size 20MB
+    }
+
+    reverse_proxy api:8000
+}

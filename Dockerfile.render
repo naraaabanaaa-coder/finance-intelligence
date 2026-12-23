@@ -1,0 +1,32 @@
+FROM python:3.14-slim-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    APP_ENV=production \
+    STT_PROVIDER=gemini
+
+RUN useradd --create-home --shell /bin/sh appuser
+
+WORKDIR /app
+
+# Pasang dependensi ringan (tanpa faster-whisper) agar muat di RAM 512 MB.
+COPY requirements-render.txt ./
+RUN pip install --upgrade pip \
+    && pip install -r requirements-render.txt
+
+COPY alembic.ini ./
+COPY alembic ./alembic
+COPY app ./app
+COPY scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
+
+RUN chmod +x /usr/local/bin/entrypoint.sh \
+    && mkdir -p /app/data \
+    && chown -R appuser:appuser /app
+
+USER appuser
+
+EXPOSE 8000
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

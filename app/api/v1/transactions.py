@@ -32,8 +32,9 @@ from fastapi import (
 )
 from starlette.concurrency import run_in_threadpool
 
-from app.api.deps import CurrentUser, SessionDep
-from app.core.config import get_settings
+from app.ai.base import AIClient
+from app.api.deps import AIClientDep, CurrentUser, SessionDep
+from app.core.config import Settings, get_settings
 from app.models import Clarification, Transaction
 from app.schemas.clarification import (
     CLARIFICATION_FIELD_LABELS_ID,
@@ -76,7 +77,8 @@ from app.services.clarification_service import ClarificationError
 from app.services.extraction_service import ExtractionError
 from app.services.transaction_service import TransactionError
 from app.stt import buat_stt
-from app.stt.base import STTError
+from app.stt.base import SpeechToText, STTError
+from app.stt.gemini_stt import GeminiSTT
 
 router = APIRouter(prefix="/transactions", tags=["transaksi"])
 
@@ -91,6 +93,39 @@ def _ip_pemohon(request: Request) -> str | None:
     if request.client is None:
         return None
     return request.client.host
+
+
+def _ai_tersedia(ai_client: AIClient | None, settings: Settings) -> bool:
+    """True kalau ada AI yang bisa dipakai untuk permintaan ini.
+
+    Dua sumber yang mungkin: kunci milik pengguna yang dikirim lewat header,
+    atau kunci yang tersimpan di konfigurasi server.
+    """
+    if ai_client is not None and ai_client.is_enabled():
+        return True
+    return bool(settings.gemini_api_key.strip())
+
+
+def _buat_stt_dengan_kunci_pengguna(settings: Settings, ai_client: AIClient | None) -> SpeechToText:
+    """Buat penyedia transkripsi, memakai kunci Gemini milik pengguna bila ada.
+
+    Mode suara online (``STT_PROVIDER=gemini``) memakai kunci milik pengguna
+    kalau aplikasi ponsel mengirimkannya. Mode lokal (bawaan) tidak pernah
+    memakai kunci apa pun — dia jalan offline di komputer sendiri.
+    """
+    if (
+        ai_client is not None
+        and ai_client.is_enabled()
+        and getattr(ai_client, "provider_id", "") == "gemini"
+        and (settings.stt_provider or "").strip().lower() == "gemini"
+    ):
+        return GeminiSTT(
+            api_key=ai_client.api_key,
+            model=ai_client.model,
+            timeout_seconds=settings.stt_timeout_seconds,
+        )
+
+    return buat_stt(settings)
 
 
 def _to_response(transaksi: Transaction) -> TransactionResponse:
@@ -131,6 +166,7 @@ def parse_transaction(
     payload: TransactionParseRequest,
     current_user: CurrentUser,
     session: SessionDep,
+    ai_client: AIClientDep = None,
 ) -> TransactionParseResponse:
     """Ubah kalimat bebas menjadi kandidat transaksi yang sudah divalidasi.
 
@@ -140,6 +176,9 @@ def parse_transaction(
     Kalau AI tidak tersedia (kunci belum diisi, jaringan bermasalah, kuota
     habis), endpoint menjawab dengan kode ``AI_UNAVAILABLE`` dan menawarkan
     input manual. Batas permintaan harian juga ditegakkan di sini.
+
+    Kalau aplikasi ponsel mengirim kunci API miliknya sendiri (header
+    ``X-AI-Key``), kunci itu yang dipakai — bukan kunci yang ada di server.
     """
     settings = get_settings()
     teks = payload.text.strip()
@@ -169,12 +208,14 @@ def parse_transaction(
     except ExtractionError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
-    if not settings.gemini_api_key.strip():
+    # AI bisa datang dari dua sumber: kunci milik pengguna (header) atau kunci
+    # yang ada di server. Kalau keduanya tidak ada, fitur AI belum aktif.
+    if not _ai_tersedia(ai_client, settings):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
-                "Fitur AI belum diaktifkan. Mohon isi GEMINI_API_KEY di konfigurasi aplikasi, "
-                "sementara transaksi bisa dicatat lewat input manual."
+                "Fitur AI belum diaktifkan. Mohon isi kunci API di pengaturan AI "
+                "pada aplikasi, sementara transaksi bisa dicatat lewat input manual."
             ),
         )
 
@@ -190,6 +231,7 @@ def parse_transaction(
             text=teks,
             timezone=current_user.timezone,
             today=hari_ini,
+            client=ai_client,
             pemeriksa_batas=False,
         )
     except ExtractionError as exc:
@@ -227,9 +269,9 @@ def parse_transaction(
             for pertanyaan in hasil.questions
         ],
         parts=[
-            _deskripsi_bagian(bagian.candidate)
+            _deskripsi_bagian(bagian.candidate, source_text=bagian.source_text)
             for bagian in hasil.parts
-            if bagian.candidate is not None
+            if bagian.candidate is not None or bagian.source_text
         ],
         raw_ai=hasil.raw_ai,
         extracted_at=datetime.now(UTC),
@@ -540,13 +582,13 @@ def _to_duplicate_warning(
     )
 
 
-def _deskripsi_bagian(candidate: object) -> str:
+def _deskripsi_bagian(candidate: object, *, source_text: str | None = None) -> str:
     """Ringkasan satu bagian transaksi, untuk daftar pemecahan."""
     deskripsi = getattr(candidate, "description", None)
     jumlah = getattr(candidate, "amount_text", None)
     if deskripsi and jumlah:
         return f"{deskripsi} — {jumlah}"
-    return str(deskripsi or jumlah or "")
+    return str(deskripsi or jumlah or source_text or "")
 
 
 @router.post(
@@ -559,6 +601,7 @@ def create_transaction_from_text(
     request: Request,
     current_user: CurrentUser,
     session: SessionDep,
+    ai_client: AIClientDep = None,
 ) -> TransactionFromTextResponse:
     """Ubah kalimat bebas menjadi draf transaksi, lalu tanyakan yang ambigu.
 
@@ -573,6 +616,9 @@ def create_transaction_from_text(
       penolakan.
 
     Tidak ada yang dihitung di dashboard sampai pengguna mengonfirmasi drafnya.
+
+    Kalau aplikasi ponsel mengirim kunci API miliknya sendiri (header
+    ``X-AI-Key``), kunci itu yang dipakai — bukan kunci yang ada di server.
     """
     settings = get_settings()
     teks = payload.text.strip()
@@ -600,12 +646,12 @@ def create_transaction_from_text(
     except ExtractionError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
-    if not settings.gemini_api_key.strip():
+    if not _ai_tersedia(ai_client, settings):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
-                "Fitur AI belum diaktifkan. Mohon isi GEMINI_API_KEY di konfigurasi aplikasi, "
-                "sementara transaksi bisa dicatat lewat input manual."
+                "Fitur AI belum diaktifkan. Mohon isi kunci API di pengaturan AI "
+                "pada aplikasi, sementara transaksi bisa dicatat lewat input manual."
             ),
         )
 
@@ -620,6 +666,7 @@ def create_transaction_from_text(
             text=teks,
             timezone=current_user.timezone,
             today=hari_ini,
+            client=ai_client,
             pemeriksa_batas=False,
         )
     except ExtractionError as exc:
@@ -640,9 +687,9 @@ def create_transaction_from_text(
             status_label=DRAFT_STATUS_LABELS_ID["needs_split"],
             message=hasil.message,
             parts=[
-                _deskripsi_bagian(bagian.candidate)
+                _deskripsi_bagian(bagian.candidate, source_text=bagian.source_text)
                 for bagian in hasil.parts
-                if bagian.candidate is not None
+                if bagian.candidate is not None or bagian.source_text
             ],
         )
 
@@ -669,7 +716,7 @@ def create_transaction_from_text(
                 timezone_pengguna=current_user.timezone,
                 kandidat=bagian.candidate,
                 pertanyaan=bagian.questions,
-                raw_input=teks,
+                raw_input=bagian.source_text or teks,
                 input_method="text",
                 account_id=payload.account_id,
                 hari_ini=hari_ini,
@@ -725,9 +772,9 @@ def create_transaction_from_text(
         duplicate_warning=peringatan,
         parts=(
             [
-                _deskripsi_bagian(bagian.candidate)
+                _deskripsi_bagian(bagian.candidate, source_text=bagian.source_text)
                 for bagian in hasil.parts
-                if bagian.candidate is not None
+                if bagian.candidate is not None or bagian.source_text
             ]
             if bagian_banyak
             else []
@@ -859,6 +906,7 @@ def cleanup_drafts(
 async def transcribe_audio(
     file: Annotated[UploadFile, File(description="Berkas audio rekaman suara")],
     current_user: CurrentUser,
+    ai_client: AIClientDep = None,
 ) -> TranscriptionResponse:
     """Terima berkas audio dan kembalikan teksnya.
 
@@ -874,6 +922,10 @@ async def transcribe_audio(
     - ``gemini``: mode online yang opsional. Berbeda dengan mode lokal,
       mode ini **mengirim berkas audio ke luar perangkat** ke layanan
       Google, jadi hanya boleh dipakai kalau pengguna menyetujuinya.
+
+    Kalau aplikasi ponsel mengirim kunci API Gemini miliknya sendiri
+    (header ``X-AI-Key`` dengan penyedia ``gemini``), kunci itu yang dipakai
+    untuk mode suara online — bukan kunci yang ada di server.
     """
     settings = get_settings()
     nama_berkas = file.filename or "rekaman.wav"
@@ -891,7 +943,7 @@ async def transcribe_audio(
 
     try:
         stt_service.periksa_ukuran(len(data), settings=settings)
-        penyedia = buat_stt(settings)
+        penyedia = _buat_stt_dengan_kunci_pengguna(settings, ai_client)
         # Transkripsi itu kerja berat di CPU. Dijalankan di thread terpisah
         # supaya server tetap bisa melayani permintaan lain.
         hasil = await run_in_threadpool(

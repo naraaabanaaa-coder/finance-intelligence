@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Aturan keamanan jaringan untuk aplikasi Android.
+
+  Backend saat pengembangan berjalan di HTTP biasa di jaringan lokal (misalnya
+  http://192.168.1.10:8000 di komputer rumah). Android secara bawaan
+  memblokir HTTP biasa sejak Android 9, jadi tanpa aturan ini aplikasi tidak
+  bisa menjangkau backend lokal — dan fitur AI pun tidak akan hidup.
+
+  Karena itu HTTP hanya diizinkan untuk alamat **jaringan lokal**. Alamat
+  internet umum (HTTPS) tetap tunduk pada aturan Android: harus HTTPS.
+
+  Kalau backend Anda dijalankan di internet, pakai domain HTTPS — tidak perlu
+  mengubah berkas ini.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- Jaringan lokal: 10.x, 172.16–31.x, 192.168.x, dan localhost. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <domain includeSubdomains="true">10.0.0.0</domain>
+        <domain includeSubdomains="true">172.16.0.0</domain>
+        <domain includeSubdomains="true">172.31.0.0</domain>
+        <domain includeSubdomains="true">192.168.0.0</domain>
+    </domain-config>
+</network-security-config>

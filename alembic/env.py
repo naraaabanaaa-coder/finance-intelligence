@@ -27,8 +27,13 @@ target_metadata = Base.metadata
 
 
 def get_url() -> str:
-    """Alamat database, dari konfigurasi aplikasi."""
-    return get_settings().database_url
+    """Alamat database, dari konfigurasi aplikasi.
+
+    Untuk migrasi di Neon, prioritaskan koneksi langsung (unpooled) bila
+    ``DATABASE_URL_UNPOOLED`` tersedia agar DDL tidak melewati PgBouncer.
+    """
+    settings = get_settings()
+    return settings.database_url_unpooled or settings.database_url
 
 
 def run_migrations_offline() -> None:

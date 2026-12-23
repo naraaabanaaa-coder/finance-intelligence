@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:finance_intelligence/core/config/app_config.dart';
 import 'package:finance_intelligence/core/errors/api_error.dart';
 import 'package:finance_intelligence/data/models/user.dart';
+import 'package:finance_intelligence/data/storage/ai_settings_storage.dart';
 import 'package:finance_intelligence/data/storage/token_storage.dart';
 
 /// Callback dipanggil saat refresh token gagal dan sesi harus diakhiri.
@@ -11,15 +12,19 @@ typedef OnSessionExpired = void Function();
 
 /// Klien HTTP terpusat untuk memanggil backend FastAPI.
 ///
-/// Menangani dua hal secara otomatis:
+/// Menangani tiga hal secara otomatis:
 /// 1. Menyisipkan header `Authorization: Bearer <access_token>`.
 /// 2. Saat backend membalas `401`, mencoba memperbarui token lewat
 ///    `POST /api/v1/auth/refresh` lalu mengulang permintaan asli **sekali**.
 ///    Jika beberapa permintaan mendapat `401` bersamaan, hanya **satu**
 ///    permintaan refresh yang dikirim.
+/// 3. Menyisipkan header `X-AI-Provider` dan `X-AI-Key` kalau pengguna sudah
+///    mengisi kunci API miliknya sendiri di pengaturan AI. Backend memakai
+///    kunci itu untuk satu permintaan itu saja dan tidak pernah menyimpannya.
 class ApiClient {
   ApiClient({
     required this._tokenStorage,
+    this._aiSettingsStorage,
     String baseUrl = AppConfig.apiBaseUrl,
     Dio? dio,
     Dio? refreshDio,
@@ -46,6 +51,7 @@ class ApiClient {
   }
 
   final TokenStorage _tokenStorage;
+  final AISettingsStorage? _aiSettingsStorage;
   final Dio dio;
   final Dio _refreshDio;
   OnSessionExpired? onSessionExpired;
@@ -61,6 +67,25 @@ class ApiClient {
 
   bool _isPublicAuthPath(String path) {
     return _publicAuthPaths.any((p) => path.endsWith(p));
+  }
+
+  /// Tambahkan header penyedia AI dan kunci API kalau pengguna mengisinya.
+  ///
+  /// Kalau pengguna belum mengisi kunci, tidak ada header yang ditambahkan
+  /// dan backend memakai konfigurasi miliknya sendiri seperti biasa.
+  Future<void> _tambahHeaderAi(RequestOptions options) async {
+    final storage = _aiSettingsStorage;
+    if (storage == null) return;
+
+    final apiKey = await storage.getApiKey();
+    if (apiKey == null || apiKey.isEmpty) return;
+
+    final providerId = await storage.getProviderId();
+    options.headers['X-AI-Key'] = apiKey;
+    options.headers['X-AI-Provider'] =
+        (providerId != null && providerId.isNotEmpty)
+            ? providerId
+            : defaultAIProviderId;
   }
 
   /// Segarkan token satu kali walaupun banyak permintaan gagal bersamaan.
@@ -154,6 +179,7 @@ class _AuthInterceptor extends Interceptor {
         options.headers['Authorization'] = 'Bearer $token';
       }
     }
+    await _client._tambahHeaderAi(options);
     handler.next(options);
   }
 

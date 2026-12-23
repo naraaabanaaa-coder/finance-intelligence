@@ -536,6 +536,44 @@ class TransactionInputController extends ChangeNotifier {
     }
   }
 
+  /// Hapus satu draf tertentu dari daftar draf yang belum disimpan.
+  Future<void> removeDraft(String transactionId) async {
+    final targetIndex =
+        _draftTransactions.indexWhere((tx) => tx.id == transactionId);
+    if (targetIndex == -1) return;
+
+    final target = _draftTransactions[targetIndex];
+    _setBusy(true);
+    try {
+      if (!target.isCounted) {
+        try {
+          await _repository.deleteTransaction(target.id);
+        } on ApiException {
+          // Lanjutkan menghapus dari state lokal agar pengguna tidak buntu.
+        }
+      }
+      _draftTransactions = _draftTransactions
+          .where((tx) => tx.id != transactionId)
+          .toList();
+      _openClarifications = _openClarifications
+          .where((c) => c.transactionId != transactionId)
+          .toList();
+
+      if (_draftTransactions.isEmpty) {
+        _duplicateWarning = null;
+        _duplicateRejected = false;
+        _splitParts = const [];
+        _infoMessage = 'Semua draf dibatalkan.';
+        _step = InputStep.entry;
+      } else {
+        _infoMessage =
+            'Draf dihapus. ${_draftTransactions.length} transaksi tersisa.';
+      }
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   /// Hapus draf yang belum disimpan dan kembali ke layar input.
   Future<void> discardDrafts() async {
     _setBusy(true);

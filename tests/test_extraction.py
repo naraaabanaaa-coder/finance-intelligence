@@ -735,3 +735,179 @@ def test_skema_ditolak_lalu_dicoba_tanpa_skema() -> None:
     assert len(panggilan) == 2
     assert "responseSchema" in panggilan[0]["generationConfig"]
     assert "responseSchema" not in panggilan[1]["generationConfig"]
+
+
+# ---------------------------------------------------------------------------
+# Input banyak transaksi (dipisah koma atau baris baru)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("teks", "harapan"),
+    [
+        (
+            "baso 5000, jalan jalan 80000,hadiah 70000",
+            ["baso 5000", "jalan jalan 80000", "hadiah 70000"],
+        ),
+        (
+            "baso 5000\njalan jalan 80000\nhadiah 70000",
+            ["baso 5000", "jalan jalan 80000", "hadiah 70000"],
+        ),
+        (
+            "baso 5000,\r\n\r\njalan jalan 80000,\nhadiah 70000,",
+            ["baso 5000", "jalan jalan 80000", "hadiah 70000"],
+        ),
+        (
+            "gaji 1,5 juta, bakso 5000",
+            ["gaji 1,5 juta", "bakso 5000"],
+        ),
+        (
+            "bensin 50,000, parkir 2,000",
+            ["bensin 50,000", "parkir 2,000"],
+        ),
+        (
+            "Maret 14, 2025 beli bakso 5000",
+            ["Maret 14, 2025 beli bakso 5000"],
+        ),
+        (
+            "beli bakso 5000, kemarin",
+            ["beli bakso 5000, kemarin"],
+        ),
+    ],
+)
+def test_split_entry_segments(teks: str, harapan: list[str]) -> None:
+    """Pemecahan koma/enter menjaga angka berkoma dan keterangan tanggal."""
+    assert extraction_service.split_entry_segments(teks, today=HARI_INI) == harapan
+
+
+def test_parse_text_banyak_item_dalam_satu_panggilan_ai(session) -> None:
+    """Jika AI mengembalikan semua segmen, cukup satu kali panggilan AI."""
+    from app.ai.schemas import ExtractionCandidate, TransactionPart
+
+    panggilan: list[str] = []
+
+    class KlienLengkap:
+        def is_enabled(self) -> bool:
+            return True
+
+        def extract_transaction(self, *, text: str, **kwargs):  # noqa: ANN003
+            panggilan.append(text)
+            return ExtractionCandidate(
+                is_transaction=True,
+                transactions=[
+                    TransactionPart(type="expense", amount_text="5000", description="baso"),
+                    TransactionPart(type="expense", amount_text="80000", description="jalan jalan"),
+                    TransactionPart(type="expense", amount_text="70000", description="hadiah"),
+                ],
+            )
+
+    hasil = extraction_service.parse_text(
+        session=session,
+        user_id="u_multi_1",
+        text="baso 5000, jalan jalan 80000,hadiah 70000",
+        timezone="Asia/Jakarta",
+        today=HARI_INI,
+        client=KlienLengkap(),
+        pemeriksa_batas=False,
+    )
+
+    assert len(panggilan) == 1
+    assert hasil.status == extraction_service.STATUS_PERLU_DIPISAH
+    assert len(hasil.parts) == 3
+    assert [part.candidate.amount_minor for part in hasil.parts if part.candidate] == [
+        5000,
+        80000,
+        70000,
+    ]
+    assert [part.source_text for part in hasil.parts] == [
+        "baso 5000",
+        "jalan jalan 80000",
+        "hadiah 70000",
+    ]
+
+
+def test_parse_text_fallback_per_segmen_jika_ai_melewatkan_item(session) -> None:
+    """Jika AI hanya mengembalikan sebagian item, fallback mengekstrak tiap segmen."""
+    from app.ai.schemas import ExtractionCandidate, TransactionPart
+
+    panggilan: list[str] = []
+
+    class KlienTidakLengkap:
+        def is_enabled(self) -> bool:
+            return True
+
+        def extract_transaction(self, *, text: str, **kwargs):  # noqa: ANN003
+            panggilan.append(text)
+            if len(panggilan) == 1:
+                # Sengaja hanya mengembalikan 2 dari 3 item.
+                return ExtractionCandidate(
+                    is_transaction=True,
+                    transactions=[
+                        TransactionPart(type="expense", amount_text="5000", description="baso"),
+                        TransactionPart(
+                            type="expense", amount_text="80000", description="jalan jalan"
+                        ),
+                    ],
+                )
+            mapping = {
+                "baso 5000": ("5000", "baso"),
+                "jalan jalan 80000": ("80000", "jalan jalan"),
+                "hadiah 70000": ("70000", "hadiah"),
+            }
+            amount_text, desc = mapping[text]
+            return ExtractionCandidate(
+                is_transaction=True,
+                type="expense",
+                amount_text=amount_text,
+                description=desc,
+            )
+
+    hasil = extraction_service.parse_text(
+        session=session,
+        user_id="u_multi_2",
+        text="baso 5000, jalan jalan 80000,hadiah 70000",
+        timezone="Asia/Jakarta",
+        today=HARI_INI,
+        client=KlienTidakLengkap(),
+        pemeriksa_batas=False,
+    )
+
+    assert len(panggilan) == 4  # 1 percobaan gabungan + 3 fallback per segmen
+    assert hasil.status == extraction_service.STATUS_PERLU_DIPISAH
+    assert len(hasil.parts) == 3
+    assert [part.candidate.amount_minor for part in hasil.parts if part.candidate] == [
+        5000,
+        80000,
+        70000,
+    ]
+    assert [part.candidate.description for part in hasil.parts if part.candidate] == [
+        "baso",
+        "jalan jalan",
+        "hadiah",
+    ]
+
+
+def test_parse_text_menolak_terlalu_banyak_item_sekaligus(session) -> None:
+    """Input lebih dari batas MAX_BATCH_ENTRIES ditolak dengan pesan jelas."""
+
+    class KlienPalsu:
+        def is_enabled(self) -> bool:
+            return True
+
+        def extract_transaction(self, **kwargs):  # noqa: ANN003
+            raise AssertionError("AI tidak boleh dipanggil")
+
+    teks = ", ".join(f"item{i} 1000" for i in range(extraction_service.MAX_BATCH_ENTRIES + 1))
+    with pytest.raises(ExtractionError) as info:
+        extraction_service.parse_text(
+            session=session,
+            user_id="u_multi_3",
+            text=teks,
+            timezone="Asia/Jakarta",
+            today=HARI_INI,
+            client=KlienPalsu(),
+            pemeriksa_batas=False,
+        )
+
+    assert info.value.status_code == 422
+    assert str(extraction_service.MAX_BATCH_ENTRIES) in info.value.message
