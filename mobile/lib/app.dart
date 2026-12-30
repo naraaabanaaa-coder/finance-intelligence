@@ -3,6 +3,7 @@ import 'package:finance_intelligence/core/theme/app_theme.dart';
 import 'package:finance_intelligence/data/account/account_data_repository.dart';
 import 'package:finance_intelligence/data/analysis/analysis_repository.dart';
 import 'package:finance_intelligence/data/forecast/forecast_repository.dart';
+import 'package:finance_intelligence/data/plans/monthly_plan_repository.dart';
 import 'package:finance_intelligence/data/storage/ai_settings_storage.dart';
 import 'package:finance_intelligence/data/transactions/dashboard_repository.dart';
 import 'package:finance_intelligence/data/transactions/transaction_repository.dart';
@@ -25,6 +26,7 @@ class FinanceIntelligenceApp extends StatefulWidget {
     this.analysisRepository,
     this.forecastRepository,
     this.accountDataRepository,
+    this.monthlyPlanRepository,
     super.key,
   });
 
@@ -48,6 +50,7 @@ class FinanceIntelligenceApp extends StatefulWidget {
   final AnalysisRepository? analysisRepository;
   final ForecastRepository? forecastRepository;
   final AccountDataRepository? accountDataRepository;
+  final MonthlyPlanRepository? monthlyPlanRepository;
 
   @override
   State<FinanceIntelligenceApp> createState() => _FinanceIntelligenceAppState();
@@ -69,6 +72,7 @@ class _FinanceIntelligenceAppState extends State<FinanceIntelligenceApp> {
       analysisRepository: widget.analysisRepository,
       forecastRepository: widget.forecastRepository,
       accountDataRepository: widget.accountDataRepository,
+      monthlyPlanRepository: widget.monthlyPlanRepository,
     );
   }
 

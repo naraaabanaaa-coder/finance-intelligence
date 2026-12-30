@@ -83,8 +83,11 @@ def create_account(
     account_type: str = "cash",
     currency: str = "IDR",
     opening_balance_minor: int = 0,
+    icon: str | None = None,
+    color: str | None = None,
+    description: str | None = None,
 ) -> Account:
-    """Buat akun baru.
+    """Buat akun/kantong baru.
 
     Nama akun harus unik dalam satu pengguna. Keunikan ini juga dijamin
     database lewat batasan UNIQUE, tapi di sini dicek lebih dulu supaya
@@ -104,6 +107,10 @@ def create_account(
             status_code=409,
         )
 
+    icon_bersih = icon.strip() if icon is not None and icon.strip() else None
+    color_bersih = color.strip().upper() if color is not None and color.strip() else None
+    desc_bersih = description.strip() if description is not None and description.strip() else None
+
     try:
         return account_repository.create_account(
             session,
@@ -112,6 +119,9 @@ def create_account(
             account_type=account_type,
             currency=currency,
             opening_balance_minor=opening_balance_minor,
+            icon=icon_bersih,
+            color=color_bersih,
+            description=desc_bersih,
         )
     except IntegrityError as exc:
         # Jaring pengaman: kalau ada akun lain yang dibuat bersamaan, database
@@ -132,8 +142,14 @@ def update_account(
     name: str | None = None,
     account_type: str | None = None,
     opening_balance_minor: int | None = None,
+    icon: str | None = None,
+    update_icon: bool = False,
+    color: str | None = None,
+    update_color: bool = False,
+    description: str | None = None,
+    update_description: bool = False,
 ) -> Account:
-    """Ubah akun milik pengguna."""
+    """Ubah akun/kantong milik pengguna."""
     akun = get_account(session, user_id=user_id, account_id=account_id)
 
     if name is not None:
@@ -151,6 +167,10 @@ def update_account(
             )
         name = nama_bersih
 
+    icon_bersih = icon.strip() if icon is not None and icon.strip() else None
+    color_bersih = color.strip().upper() if color is not None and color.strip() else None
+    desc_bersih = description.strip() if description is not None and description.strip() else None
+
     try:
         return account_repository.update_account(
             session,
@@ -158,6 +178,12 @@ def update_account(
             name=name,
             account_type=account_type,
             opening_balance_minor=opening_balance_minor,
+            icon=icon_bersih,
+            update_icon=update_icon,
+            color=color_bersih,
+            update_color=update_color,
+            description=desc_bersih,
+            update_description=update_description,
         )
     except IntegrityError as exc:
         session.rollback()

@@ -67,14 +67,20 @@ def create_account(
     account_type: str = "cash",
     currency: str = "IDR",
     opening_balance_minor: int = 0,
+    icon: str | None = None,
+    color: str | None = None,
+    description: str | None = None,
 ) -> Account:
-    """Buat akun baru."""
+    """Buat akun/kantong baru."""
     account = Account(
         user_id=user_id,
         name=name,
         type=account_type,
         currency=currency.upper(),
         opening_balance_minor=opening_balance_minor,
+        icon=icon,
+        color=color,
+        description=description,
     )
     session.add(account)
     session.flush()
@@ -88,14 +94,26 @@ def update_account(
     name: str | None = None,
     account_type: str | None = None,
     opening_balance_minor: int | None = None,
+    icon: str | None = None,
+    update_icon: bool = False,
+    color: str | None = None,
+    update_color: bool = False,
+    description: str | None = None,
+    update_description: bool = False,
 ) -> Account:
-    """Ubah akun. Kolom yang bernilai None tidak diubah."""
+    """Ubah akun/kantong. Kolom opsional yang tidak ditandai tidak diubah."""
     if name is not None:
         account.name = name
     if account_type is not None:
         account.type = account_type
     if opening_balance_minor is not None:
         account.opening_balance_minor = opening_balance_minor
+    if update_icon:
+        account.icon = icon
+    if update_color:
+        account.color = color
+    if update_description:
+        account.description = description
     session.flush()
     return account
 

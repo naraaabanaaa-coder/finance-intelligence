@@ -1,6 +1,7 @@
 import 'package:finance_intelligence/data/account/account_data_repository.dart';
 import 'package:finance_intelligence/data/analysis/analysis_repository.dart';
 import 'package:finance_intelligence/data/forecast/forecast_repository.dart';
+import 'package:finance_intelligence/data/plans/monthly_plan_repository.dart';
 import 'package:finance_intelligence/data/transactions/dashboard_repository.dart';
 import 'package:finance_intelligence/data/transactions/transaction_repository.dart';
 import 'package:finance_intelligence/data/storage/ai_settings_storage.dart';
@@ -18,6 +19,10 @@ import 'package:finance_intelligence/features/home/home_screen.dart';
 import 'package:finance_intelligence/features/input/dashboard_refresh_notifier.dart';
 import 'package:finance_intelligence/features/input/transaction_input_controller.dart';
 import 'package:finance_intelligence/features/input/transaction_input_screen.dart';
+import 'package:finance_intelligence/features/plans/monthly_plan_controller.dart';
+import 'package:finance_intelligence/features/plans/monthly_plan_screen.dart';
+import 'package:finance_intelligence/features/pockets/pockets_controller.dart';
+import 'package:finance_intelligence/features/pockets/pockets_screen.dart';
 import 'package:finance_intelligence/features/privacy/privacy_screen.dart';
 import 'package:finance_intelligence/features/settings/ai_settings_controller.dart';
 import 'package:finance_intelligence/features/settings/ai_settings_screen.dart';
@@ -38,6 +43,7 @@ GoRouter createAppRouter(
   AnalysisRepository? analysisRepository,
   ForecastRepository? forecastRepository,
   AccountDataRepository? accountDataRepository,
+  MonthlyPlanRepository? monthlyPlanRepository,
 }) {
   return GoRouter(
     initialLocation: '/splash',
@@ -128,6 +134,25 @@ GoRouter createAppRouter(
           builder: (context, state) => ChangeNotifierProvider<ForecastController>(
             create: (_) => ForecastController(repository: forecastRepository),
             child: const ForecastScreen(),
+          ),
+        ),
+      GoRoute(
+        path: '/pockets',
+        builder: (context, state) => ChangeNotifierProvider<PocketsController>(
+          create: (_) => PocketsController(repository: transactionRepository),
+          child: const PocketsScreen(),
+        ),
+      ),
+      if (monthlyPlanRepository != null)
+        GoRoute(
+          path: '/plans',
+          builder: (context, state) =>
+              ChangeNotifierProvider<MonthlyPlanController>(
+            create: (_) => MonthlyPlanController(
+              planRepository: monthlyPlanRepository,
+              transactionRepository: transactionRepository,
+            ),
+            child: const MonthlyPlanScreen(),
           ),
         ),
       GoRoute(

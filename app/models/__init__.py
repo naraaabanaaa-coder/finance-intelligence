@@ -13,6 +13,11 @@ from app.models.base import Base, new_id, utcnow
 from app.models.category import Category
 from app.models.clarification import Clarification, ClarificationField
 from app.models.forecast import Forecast
+from app.models.monthly_plan import (
+    MonthlyPlan,
+    MonthlyPlanItem,
+    MonthlyPlanRealization,
+)
 from app.models.recurring_rule import Frequency, RecurringRule
 from app.models.refresh_token import RefreshToken
 from app.models.transaction import (
@@ -34,6 +39,9 @@ __all__ = [
     "Forecast",
     "Frequency",
     "InputMethod",
+    "MonthlyPlan",
+    "MonthlyPlanItem",
+    "MonthlyPlanRealization",
     "RecurringRule",
     "RefreshToken",
     "Transaction",

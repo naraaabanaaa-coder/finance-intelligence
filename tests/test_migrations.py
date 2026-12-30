@@ -23,6 +23,9 @@ EXPECTED_TABLES = {
     "categories",
     "clarifications",
     "forecasts",
+    "monthly_plan_items",
+    "monthly_plan_realizations",
+    "monthly_plans",
     "recurring_rules",
     "refresh_tokens",
     "transactions",
@@ -48,6 +51,7 @@ def db_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     """
     url = f"sqlite:///{(tmp_path / 'migrasi.db').as_posix()}"
     monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.setenv("DATABASE_URL_UNPOOLED", "")
     return url
 
 

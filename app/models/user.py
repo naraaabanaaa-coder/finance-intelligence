@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from app.models.audit_log import AuditLog
     from app.models.category import Category
     from app.models.forecast import Forecast
+    from app.models.monthly_plan import MonthlyPlan
     from app.models.recurring_rule import RecurringRule
     from app.models.refresh_token import RefreshToken
     from app.models.transaction import Transaction
@@ -51,6 +52,9 @@ class User(Base, TimestampMixin):
         back_populates="user", cascade="all, delete-orphan"
     )
     forecasts: Mapped[list[Forecast]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    monthly_plans: Mapped[list[MonthlyPlan]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
     audit_logs: Mapped[list[AuditLog]] = relationship(back_populates="user")

@@ -19,10 +19,16 @@ class TransactionRepository {
     return ApiException.fromDioException(error);
   }
 
-  Future<List<AccountModel>> fetchAccounts() async {
+  Future<List<AccountModel>> fetchAccounts({
+    bool includeArchived = false,
+  }) async {
     try {
       final response = await _apiClient.dio.get<Map<String, dynamic>>(
         '/accounts',
+        queryParameters: {
+          if (includeArchived) 'include_archived': true,
+          'limit': 500,
+        },
       );
       final items = response.data?['items'];
       if (items is! List) return const [];
@@ -39,6 +45,9 @@ class TransactionRepository {
     required String name,
     String type = 'cash',
     int openingBalanceMinor = 0,
+    String? icon,
+    String? color,
+    String? description,
   }) async {
     try {
       final response = await _apiClient.dio.post<Map<String, dynamic>>(
@@ -47,7 +56,70 @@ class TransactionRepository {
           'name': name.trim(),
           'type': type,
           'opening_balance_minor': openingBalanceMinor,
+          if (icon != null && icon.trim().isNotEmpty) 'icon': icon.trim(),
+          if (color != null && color.trim().isNotEmpty) 'color': color.trim(),
+          if (description != null && description.trim().isNotEmpty)
+            'description': description.trim(),
         },
+      );
+      return AccountModel.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  Future<AccountModel> updateAccount({
+    required String accountId,
+    String? name,
+    String? type,
+    int? openingBalanceMinor,
+    String? icon,
+    bool updateIcon = false,
+    String? color,
+    bool updateColor = false,
+    String? description,
+    bool updateDescription = false,
+  }) async {
+    try {
+      final data = <String, dynamic>{
+        if (name != null) 'name': name.trim(),
+        'type': ?type,
+        'opening_balance_minor': ?openingBalanceMinor,
+        if (updateIcon)
+          'icon': (icon != null && icon.trim().isNotEmpty) ? icon.trim() : null,
+        if (updateColor)
+          'color':
+              (color != null && color.trim().isNotEmpty) ? color.trim() : null,
+        if (updateDescription)
+          'description': (description != null && description.trim().isNotEmpty)
+              ? description.trim()
+              : null,
+      };
+      final response = await _apiClient.dio.patch<Map<String, dynamic>>(
+        '/accounts/$accountId',
+        data: data,
+      );
+      return AccountModel.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  Future<AccountModel> archiveAccount(String accountId) async {
+    try {
+      final response = await _apiClient.dio.post<Map<String, dynamic>>(
+        '/accounts/$accountId/archive',
+      );
+      return AccountModel.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  Future<AccountModel> unarchiveAccount(String accountId) async {
+    try {
+      final response = await _apiClient.dio.post<Map<String, dynamic>>(
+        '/accounts/$accountId/unarchive',
       );
       return AccountModel.fromJson(response.data!);
     } on DioException catch (error) {

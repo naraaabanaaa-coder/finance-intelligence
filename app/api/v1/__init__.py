@@ -19,6 +19,7 @@ from app.api.v1 import (
     export,
     forecast,
     health,
+    plans,
     transactions,
 )
 
@@ -32,4 +33,5 @@ api_router.include_router(transactions.router)
 api_router.include_router(dashboard.router)
 api_router.include_router(analysis.router)
 api_router.include_router(forecast.router)
+api_router.include_router(plans.router)
 api_router.include_router(export.router)

@@ -43,17 +43,20 @@ def _to_response(session: Session, akun: Account) -> AccountResponse:
         currency=akun.currency,
         opening_balance_minor=akun.opening_balance_minor,
         balance_minor=account_service.calculate_balance(session, account=akun),
+        icon=akun.icon,
+        color=akun.color,
+        description=akun.description,
         is_archived=akun.is_archived,
         created_at=akun.created_at,
     )
 
 
-@router.get("", response_model=AccountListResponse, summary="Daftar akun")
+@router.get("", response_model=AccountListResponse, summary="Daftar akun/kantong")
 def list_accounts(
     current_user: CurrentUser,
     session: SessionDep,
     include_archived: bool = Query(default=False, description="Sertakan akun yang diarsipkan"),
-    limit: int = Query(default=50, ge=1, le=200),
+    limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> AccountListResponse:
     """Daftar akun milik pengguna yang sedang masuk.
@@ -96,6 +99,9 @@ def create_account(
             account_type=payload.type.value,
             currency=payload.currency,
             opening_balance_minor=payload.opening_balance_minor,
+            icon=payload.icon,
+            color=payload.color,
+            description=payload.description,
         )
         session.commit()
     except AccountError as exc:
@@ -140,6 +146,12 @@ def update_account(
             name=payload.name,
             account_type=payload.type.value if payload.type is not None else None,
             opening_balance_minor=payload.opening_balance_minor,
+            icon=payload.icon,
+            update_icon="icon" in payload.model_fields_set,
+            color=payload.color,
+            update_color="color" in payload.model_fields_set,
+            description=payload.description,
+            update_description="description" in payload.model_fields_set,
         )
         session.commit()
     except AccountError as exc:

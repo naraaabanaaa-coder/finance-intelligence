@@ -15,6 +15,7 @@ class AccountType(StrEnum):
     BANK = "bank"
     EWALLET = "ewallet"
     CREDIT_CARD = "credit_card"
+    POCKET = "pocket"
     OTHER = "other"
 
 
@@ -26,6 +27,7 @@ ACCOUNT_TYPE_LABELS_ID = {
     AccountType.BANK: "Rekening Bank",
     AccountType.EWALLET: "Dompet Digital",
     AccountType.CREDIT_CARD: "Kartu Kredit",
+    AccountType.POCKET: "Kantong",
     AccountType.OTHER: "Lain-lain",
 }
 
@@ -37,27 +39,49 @@ ACCOUNT_TYPE_ALL = (
     AccountType.BANK,
     AccountType.EWALLET,
     AccountType.CREDIT_CARD,
+    AccountType.POCKET,
     AccountType.OTHER,
 )
 
 
 class AccountCreate(BaseModel):
-    """Data saat membuat akun baru."""
+    """Data saat membuat akun/kantong baru."""
 
-    name: str = Field(min_length=1, max_length=100, description="Contoh: Dompet, BCA, OVO")
-    type: AccountType = Field(default=AccountType.CASH, description="Jenis wadah uang")
+    name: str = Field(
+        min_length=1,
+        max_length=100,
+        description="Contoh: Dompet, BCA, Kantong Makan",
+    )
+    type: AccountType = Field(default=AccountType.CASH, description="Jenis wadah uang/kantong")
     currency: str = Field(default="IDR", min_length=3, max_length=3, description="Kode mata uang")
     # Saldo awal saat akun dibuat, dalam satuan terkecil mata uang.
     # Boleh negatif untuk kartu kredit (artinya utang).
     opening_balance_minor: int = Field(default=0, description="Saldo awal, satuan terkecil")
+    icon: str | None = Field(default=None, max_length=40, description="Nama ikon kantong")
+    color: str | None = Field(
+        default=None,
+        max_length=9,
+        pattern=r"^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$",
+        description="Warna hex kantong, contoh: #0F766E",
+    )
+    description: str | None = Field(
+        default=None, max_length=255, description="Catatan singkat fungsi kantong"
+    )
 
 
 class AccountUpdate(BaseModel):
-    """Data saat mengubah akun. Semua kolom opsional."""
+    """Data saat mengubah akun/kantong. Semua kolom opsional."""
 
     name: str | None = Field(default=None, min_length=1, max_length=100)
     type: AccountType | None = None
     opening_balance_minor: int | None = None
+    icon: str | None = Field(default=None, max_length=40)
+    color: str | None = Field(
+        default=None,
+        max_length=9,
+        pattern=r"^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$",
+    )
+    description: str | None = Field(default=None, max_length=255)
 
 
 class AccountResponse(BaseModel):
@@ -76,6 +100,9 @@ class AccountResponse(BaseModel):
     currency: str
     opening_balance_minor: int
     balance_minor: int = Field(description="Saldo saat ini, dihitung backend")
+    icon: str | None = None
+    color: str | None = None
+    description: str | None = None
     is_archived: bool
     created_at: datetime
 

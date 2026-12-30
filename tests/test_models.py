@@ -38,6 +38,10 @@ EXPECTED_TABLES = {
     "audit_log",
     # Ditambahkan pada Tahap 4: daftar refresh token yang bisa dicabut.
     "refresh_tokens",
+    # Perencanaan bulanan & realisasi terpisah.
+    "monthly_plans",
+    "monthly_plan_items",
+    "monthly_plan_realizations",
 }
 
 

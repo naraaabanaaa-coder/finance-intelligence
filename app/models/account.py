@@ -36,9 +36,13 @@ class Account(Base, TimestampMixin):
         String(40), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
-    # cash, bank, ewallet, credit_card, other
+    # cash, bank, ewallet, credit_card, pocket, other
     type: Mapped[str] = mapped_column(String(20), nullable=False, default="cash")
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="IDR")
+    # Metadata tampilan kantong (opsional).
+    icon: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    color: Mapped[str | None] = mapped_column(String(9), nullable=True)
+    description: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Jumlah uang dalam satuan terkecil mata uang. Untuk rupiah, 1 = Rp 1.
     # Bilangan bulat, BUKAN pecahan, supaya tidak ada galat pembulatan.
     opening_balance_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)

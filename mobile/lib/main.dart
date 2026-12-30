@@ -6,6 +6,7 @@ import 'package:finance_intelligence/data/analysis/analysis_repository.dart';
 import 'package:finance_intelligence/data/api/api_client.dart';
 import 'package:finance_intelligence/data/auth/auth_repository.dart';
 import 'package:finance_intelligence/data/forecast/forecast_repository.dart';
+import 'package:finance_intelligence/data/plans/monthly_plan_repository.dart';
 import 'package:finance_intelligence/data/storage/ai_settings_storage.dart';
 import 'package:finance_intelligence/data/storage/token_storage.dart';
 import 'package:finance_intelligence/data/transactions/dashboard_repository.dart';
@@ -36,6 +37,7 @@ void main() {
   final analysisRepository = AnalysisRepository(apiClient: apiClient);
   final forecastRepository = ForecastRepository(apiClient: apiClient);
   final accountDataRepository = AccountDataRepository(apiClient: apiClient);
+  final monthlyPlanRepository = MonthlyPlanRepository(apiClient: apiClient);
   final refreshNotifier = DashboardRefreshNotifier();
 
   unawaited(authController.restoreSession());
@@ -51,6 +53,7 @@ void main() {
       analysisRepository: analysisRepository,
       forecastRepository: forecastRepository,
       accountDataRepository: accountDataRepository,
+      monthlyPlanRepository: monthlyPlanRepository,
     ),
   );
 }

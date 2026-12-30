@@ -87,6 +87,16 @@ class HomeScreen extends StatelessWidget {
               runSpacing: 8,
               children: [
                 OutlinedButton.icon(
+                  onPressed: () => context.push('/pockets'),
+                  icon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
+                  label: const Text('Kantong'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => context.push('/plans'),
+                  icon: const Icon(Icons.event_note_outlined, size: 18),
+                  label: const Text('Rencana & Realisasi'),
+                ),
+                OutlinedButton.icon(
                   onPressed: () => context.push('/transactions'),
                   icon: const Icon(Icons.list_alt, size: 18),
                   label: const Text('Transaksi'),

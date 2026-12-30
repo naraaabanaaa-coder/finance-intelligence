@@ -1,4 +1,4 @@
-/// Model akun (wadah uang) dari backend.
+/// Model akun / kantong (wadah uang) dari backend.
 class AccountModel {
   const AccountModel({
     required this.id,
@@ -9,6 +9,9 @@ class AccountModel {
     required this.openingBalanceMinor,
     required this.balanceMinor,
     required this.isArchived,
+    this.icon,
+    this.color,
+    this.description,
   });
 
   final String id;
@@ -19,6 +22,9 @@ class AccountModel {
   final int openingBalanceMinor;
   final int balanceMinor;
   final bool isArchived;
+  final String? icon;
+  final String? color;
+  final String? description;
 
   factory AccountModel.fromJson(Map<String, dynamic> json) {
     return AccountModel(
@@ -30,6 +36,9 @@ class AccountModel {
       openingBalanceMinor: (json['opening_balance_minor'] as int?) ?? 0,
       balanceMinor: (json['balance_minor'] as int?) ?? 0,
       isArchived: (json['is_archived'] as bool?) ?? false,
+      icon: json['icon'] as String?,
+      color: json['color'] as String?,
+      description: json['description'] as String?,
     );
   }
 }
