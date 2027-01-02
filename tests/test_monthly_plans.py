@@ -469,3 +469,231 @@ def test_isolasi_kepemilikan_rencana_bulanan(client: TestClient) -> None:
         ).status_code
         == 404
     )
+
+
+def _buat_kategori(
+    client: TestClient, token: str, name: str, kind: str = "expense"
+) -> dict[str, object]:
+    res = client.post(
+        "/api/v1/categories",
+        headers=_header(token),
+        json={"name": name, "kind": kind},
+    )
+    if res.status_code == 409:
+        listed = client.get("/api/v1/categories", headers=_header(token)).json()["items"]
+        for cat in listed:
+            if cat["name"].lower() == name.lower() and cat["kind"] == kind:
+                return cat
+    assert res.status_code == 201, res.text
+    return res.json()
+
+
+def test_realisasi_otomatis_terhubung_dari_transaksi_tersimpan(client: TestClient) -> None:
+    """Budget makan 3jt + transaksi makan 4jt otomatis mendeteksi melebihi budget 1jt."""
+    token = _daftar(client)["access_token"]
+    kantong = _buat_kantong(client, token, "Dompet Utama")
+    kat_makan = _buat_kategori(client, token, "Makan", "expense")
+    kat_hutang = _buat_kategori(client, token, "Bayar Hutang", "expense")
+    kat_gaji = _buat_kategori(client, token, "Gaji", "income")
+
+    plan = _buat_rencana(client, token, 2026, 5)
+    client.post(
+        f"/api/v1/plans/{plan['id']}/items/batch",
+        headers=_header(token),
+        json={
+            "items": [
+                {
+                    "account_id": kantong["id"],
+                    "category_id": kat_gaji["id"],
+                    "type": "income",
+                    "name": "Gaji Bulanan",
+                    "planned_amount_minor": 8_000_000,
+                },
+                {
+                    "account_id": kantong["id"],
+                    "category_id": kat_makan["id"],
+                    "type": "expense",
+                    "name": "Budget Makan",
+                    "planned_amount_minor": 3_000_000,
+                },
+                {
+                    "account_id": kantong["id"],
+                    "category_id": kat_hutang["id"],
+                    "type": "expense",
+                    "name": "Cicilan Hutang",
+                    "planned_amount_minor": 1_500_000,
+                },
+            ]
+        },
+    )
+
+    # Transaksi tersimpan: makan 2.5jt + 1.5jt = 4jt (over budget 1jt)
+    for amount, desc, day in [
+        (2_500_000, "Makan minggu 1-2", "2026-05-05T12:00:00"),
+        (1_500_000, "Makan minggu 3-4", "2026-05-20T12:00:00"),
+    ]:
+        r = client.post(
+            "/api/v1/transactions",
+            headers=_header(token),
+            json={
+                "account_id": kantong["id"],
+                "category_id": kat_makan["id"],
+                "type": "expense",
+                "amount_minor": amount,
+                "occurred_at": day,
+                "description": desc,
+                "confirm": True,
+            },
+        )
+        assert r.status_code == 201, r.text
+
+    # Draft transaksi TIDAK boleh masuk realisasi
+    draft = client.post(
+        "/api/v1/transactions",
+        headers=_header(token),
+        json={
+            "account_id": kantong["id"],
+            "category_id": kat_makan["id"],
+            "type": "expense",
+            "amount_minor": 999_000,
+            "occurred_at": "2026-05-21T12:00:00",
+            "description": "Masih draf",
+            "confirm": False,
+        },
+    )
+    assert draft.status_code == 201
+
+    # Transaksi di luar budget (tanpa pos yang cocok)
+    r_luar = client.post(
+        "/api/v1/transactions",
+        headers=_header(token),
+        json={
+            "account_id": kantong["id"],
+            "type": "expense",
+            "amount_minor": 200_000,
+            "occurred_at": "2026-05-22T12:00:00",
+            "description": "Servis dadakan",
+            "confirm": True,
+        },
+    )
+    assert r_luar.status_code == 201
+
+    detail = client.get("/api/v1/plans/by-month/2026/5", headers=_header(token)).json()
+    summary = detail["summary"]
+    assert summary["planned_expense_minor"] == 4_500_000
+    assert summary["actual_expense_minor"] == 4_200_000
+    assert summary["unplanned_expense_minor"] == 200_000
+    assert summary["over_budget_count"] == 1
+    assert summary["total_over_budget_minor"] == 1_000_000
+    assert summary["linked_transaction_count"] == 3
+
+    by_name = {i["name"]: i for i in detail["items"]}
+    makan = by_name["Budget Makan"]
+    assert makan["actual_amount_minor"] == 4_000_000
+    assert makan["remaining_amount_minor"] == -1_000_000
+    assert makan["over_budget_amount_minor"] == 1_000_000
+    assert makan["is_over_budget"] is True
+    assert makan["budget_status"] == "over_budget"
+    assert makan["status_label"] == "Melebihi budget"
+    assert makan["linked_transaction_count"] == 2
+
+    hutang = by_name["Cicilan Hutang"]
+    assert hutang["actual_amount_minor"] == 0
+    assert hutang["is_over_budget"] is False
+    assert hutang["budget_status"] == "safe"
+
+
+def test_parse_budget_dengan_ai_dan_simpan_batch(client: TestClient) -> None:
+    """Endpoint parse-ai mengembalikan kandidat tanpa menulis ke database."""
+    from app.ai.schemas import ExtractionCandidate, TransactionPart
+    from app.api.deps import get_ai_client
+
+    class FakeAI:
+        provider_id = "gemini"
+        api_key = "fake-key"
+        model = "fake-model"
+
+        def is_enabled(self) -> bool:
+            return True
+
+        def extract_transaction(self, *, text, categories, today, timezone):  # noqa: ANN001
+            return ExtractionCandidate(
+                is_transaction=True,
+                transactions=[
+                    TransactionPart(
+                        type="expense",
+                        amount_text="3jt",
+                        category_guess="Makan",
+                        description="Makan",
+                    ),
+                    TransactionPart(
+                        type="expense",
+                        amount_text="1,5jt",
+                        category_guess="Bayar Hutang",
+                        description="Bayar hutang",
+                    ),
+                    TransactionPart(
+                        type="income",
+                        amount_text="8jt",
+                        category_guess="Gaji",
+                        description="Gaji",
+                    ),
+                ],
+            )
+
+        def summarize(self, *, facts, period_label):  # noqa: ANN001
+            return ""
+
+    token = _daftar(client)["access_token"]
+    kantong = _buat_kantong(client, token, "Kantong Utama")
+    _buat_kategori(client, token, "Makan", "expense")
+    _buat_kategori(client, token, "Bayar Hutang", "expense")
+    _buat_kategori(client, token, "Gaji", "income")
+    plan = _buat_rencana(client, token, 2027, 6)
+
+    client.app.dependency_overrides[get_ai_client] = lambda: FakeAI()
+    try:
+        res = client.post(
+            f"/api/v1/plans/{plan['id']}/items/parse-ai",
+            headers=_header(token),
+            json={"text": "budget makan 3jt, bayar hutang 1,5jt, gaji 8jt"},
+        )
+    finally:
+        client.app.dependency_overrides.pop(get_ai_client, None)
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "ready"
+    assert len(body["items"]) == 3
+    assert body["items"][0]["planned_amount_minor"] == 3_000_000
+    assert body["items"][0]["category_name"] == "Makan"
+    assert body["items"][1]["planned_amount_minor"] == 1_500_000
+    assert body["items"][1]["category_name"] == "Bayar Hutang"
+    assert body["items"][2]["type"] == "income"
+    assert body["items"][2]["planned_amount_minor"] == 8_000_000
+
+    # Belum ada yang tersimpan sebelum pengguna mengonfirmasi
+    current = client.get(f"/api/v1/plans/{plan['id']}", headers=_header(token)).json()
+    assert current["summary"]["item_count"] == 0
+
+    # Simpan batch setelah konfirmasi pengguna
+    batch = client.post(
+        f"/api/v1/plans/{plan['id']}/items/batch",
+        headers=_header(token),
+        json={
+            "items": [
+                {
+                    "account_id": kantong["id"],
+                    "category_id": item["category_id"],
+                    "type": item["type"],
+                    "name": item["name"],
+                    "planned_amount_minor": item["planned_amount_minor"],
+                }
+                for item in body["items"]
+            ]
+        },
+    )
+    assert batch.status_code == 201, batch.text
+    assert batch.json()["summary"]["item_count"] == 3
+    assert batch.json()["summary"]["planned_expense_minor"] == 4_500_000
+    assert batch.json()["summary"]["planned_income_minor"] == 8_000_000

@@ -87,6 +87,76 @@ class NarrativeModel {
 /// Ringkasan keuangan untuk satu periode.
 ///
 /// Semua angka di sini dihitung backend. Aplikasi **tidak** menghitung ulang.
+class PocketBalanceItemModel {
+  const PocketBalanceItemModel({
+    required this.id,
+    required this.name,
+    required this.type,
+    required this.typeLabel,
+    required this.currency,
+    required this.balanceMinor,
+    this.icon,
+    this.color,
+  });
+
+  final String id;
+  final String name;
+  final String type;
+  final String typeLabel;
+  final String currency;
+  final int balanceMinor;
+  final String? icon;
+  final String? color;
+
+  factory PocketBalanceItemModel.fromJson(Map<String, dynamic> json) {
+    return PocketBalanceItemModel(
+      id: json['id'] as String,
+      name: (json['name'] as String?) ?? '-',
+      type: (json['type'] as String?) ?? 'pocket',
+      typeLabel: (json['type_label'] as String?) ?? 'Kantong',
+      currency: (json['currency'] as String?) ?? 'IDR',
+      balanceMinor: (json['balance_minor'] as int?) ?? 0,
+      icon: json['icon'] as String?,
+      color: json['color'] as String?,
+    );
+  }
+}
+
+class PocketSummaryModel {
+  const PocketSummaryModel({
+    required this.totalBalanceMinor,
+    required this.mainPocketBalanceMinor,
+    required this.cashPocketBalanceMinor,
+    required this.hasMainPocket,
+    required this.hasCashPocket,
+    required this.pockets,
+  });
+
+  final int totalBalanceMinor;
+  final int mainPocketBalanceMinor;
+  final int cashPocketBalanceMinor;
+  final bool hasMainPocket;
+  final bool hasCashPocket;
+  final List<PocketBalanceItemModel> pockets;
+
+  factory PocketSummaryModel.fromJson(Map<String, dynamic> json) {
+    final raw = json['pockets'];
+    return PocketSummaryModel(
+      totalBalanceMinor: (json['total_balance_minor'] as int?) ?? 0,
+      mainPocketBalanceMinor: (json['main_pocket_balance_minor'] as int?) ?? 0,
+      cashPocketBalanceMinor: (json['cash_pocket_balance_minor'] as int?) ?? 0,
+      hasMainPocket: (json['has_main_pocket'] as bool?) ?? false,
+      hasCashPocket: (json['has_cash_pocket'] as bool?) ?? false,
+      pockets: raw is List
+          ? raw
+              .whereType<Map<String, dynamic>>()
+              .map(PocketBalanceItemModel.fromJson)
+              .toList()
+          : const [],
+    );
+  }
+}
+
 class DashboardSummaryModel {
   const DashboardSummaryModel({
     required this.period,
@@ -99,6 +169,7 @@ class DashboardSummaryModel {
     required this.comparison,
     required this.narrative,
     required this.calculatedBy,
+    this.pocketSummary,
   });
 
   final PeriodInfoModel period;
@@ -107,6 +178,7 @@ class DashboardSummaryModel {
   final int expenseMinor;
   final int netMinor;
   final int totalBalanceMinor;
+  final PocketSummaryModel? pocketSummary;
   final int transactionCount;
   final ComparisonModel comparison;
   final NarrativeModel narrative;
@@ -116,6 +188,7 @@ class DashboardSummaryModel {
     final period = json['period'] as Map<String, dynamic>?;
     final comparison = json['comparison'] as Map<String, dynamic>?;
     final narrative = json['narrative'] as Map<String, dynamic>?;
+    final pocketSummary = json['pocket_summary'] as Map<String, dynamic>?;
     return DashboardSummaryModel(
       period: period != null
           ? PeriodInfoModel.fromJson(period)
@@ -125,6 +198,9 @@ class DashboardSummaryModel {
       expenseMinor: (json['expense_minor'] as int?) ?? 0,
       netMinor: (json['net_minor'] as int?) ?? 0,
       totalBalanceMinor: (json['total_balance_minor'] as int?) ?? 0,
+      pocketSummary: pocketSummary != null
+          ? PocketSummaryModel.fromJson(pocketSummary)
+          : null,
       transactionCount: (json['transaction_count'] as int?) ?? 0,
       comparison: comparison != null
           ? ComparisonModel.fromJson(comparison)

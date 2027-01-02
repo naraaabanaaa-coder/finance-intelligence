@@ -7,9 +7,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 
-from app.api.deps import CurrentUser, SessionDep
+from app.ai.base import AIClient
+from app.api.deps import AIClientDep, CurrentUser, SessionDep
+from app.core.config import Settings, get_settings
 from app.schemas.monthly_plan import (
     CopyItemsResponse,
+    MonthlyPlanBatchItemsCreate,
     MonthlyPlanCopyRequest,
     MonthlyPlanCreate,
     MonthlyPlanDetailResponse,
@@ -19,8 +22,11 @@ from app.schemas.monthly_plan import (
     MonthlyPlanRealizationCreate,
     MonthlyPlanRealizationUpdate,
     MonthlyPlanUpdate,
+    PlanParseAIRequest,
+    PlanParseAIResponse,
 )
-from app.services import monthly_plan_service
+from app.services import extraction_service, monthly_plan_service
+from app.services.extraction_service import ExtractionError
 from app.services.monthly_plan_service import MonthlyPlanError
 
 router = APIRouter(prefix="/plans", tags=["rencana"])
@@ -189,6 +195,114 @@ def copy_from_month(
         session.rollback()
         _raise_http(exc)
     return CopyItemsResponse.model_validate({"copied_count": copied_count, "plan": data})
+
+
+def _ai_tersedia(ai_client: AIClient | None, settings: Settings) -> bool:
+    if ai_client is not None and ai_client.is_enabled():
+        return True
+    return bool(settings.gemini_api_key.strip())
+
+
+@router.post(
+    "/{plan_id}/items/parse-ai",
+    response_model=PlanParseAIResponse,
+    summary="Ubah teks bebas menjadi kandidat pos budget memakai AI (belum disimpan)",
+)
+def parse_budget_ai(
+    plan_id: str,
+    payload: PlanParseAIRequest,
+    current_user: CurrentUser,
+    session: SessionDep,
+    ai_client: AIClientDep = None,
+) -> PlanParseAIResponse:
+    settings = get_settings()
+    teks = payload.text.strip()
+    if not teks:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Teks budget tidak boleh kosong.",
+        )
+    if len(teks) > settings.llm_max_text_length * 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Teks terlalu panjang. Maksimal {settings.llm_max_text_length * 2} karakter.",
+        )
+
+    hari_ini = _tanggal_pengguna(current_user.timezone)
+    try:
+        extraction_service.periksa_batas_harian(
+            session,
+            user_id=current_user.id,
+            timezone=current_user.timezone,
+            today=hari_ini,
+        )
+    except ExtractionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    if not _ai_tersedia(ai_client, settings):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Fitur AI belum diaktifkan. Mohon isi kunci API di Pengaturan AI "
+                "pada aplikasi, sementara pos budget tetap bisa ditambah secara manual."
+            ),
+        )
+
+    extraction_service.catat_permintaan_ai(session, user_id=current_user.id)
+    session.commit()
+
+    try:
+        data = monthly_plan_service.parse_budget_text(
+            session,
+            user_id=current_user.id,
+            plan_id=plan_id,
+            text=teks,
+            timezone=current_user.timezone,
+            today=hari_ini,
+            client=ai_client,
+        )
+    except MonthlyPlanError as exc:
+        session.rollback()
+        _raise_http(exc)
+
+    return PlanParseAIResponse.model_validate(data)
+
+
+@router.post(
+    "/{plan_id}/items/batch",
+    response_model=MonthlyPlanDetailResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Simpan banyak pos budget sekaligus setelah konfirmasi pengguna",
+)
+def add_items_batch(
+    plan_id: str,
+    payload: MonthlyPlanBatchItemsCreate,
+    current_user: CurrentUser,
+    session: SessionDep,
+) -> MonthlyPlanDetailResponse:
+    try:
+        data = monthly_plan_service.add_items_batch(
+            session,
+            user_id=current_user.id,
+            plan_id=plan_id,
+            items=[
+                {
+                    "account_id": item.account_id,
+                    "category_id": item.category_id,
+                    "type": item.type.value,
+                    "name": item.name,
+                    "planned_amount_minor": item.planned_amount_minor,
+                    "notes": item.notes,
+                    "sort_order": item.sort_order,
+                }
+                for item in payload.items
+            ],
+        )
+        session.commit()
+    except MonthlyPlanError as exc:
+        session.rollback()
+        _raise_http(exc)
+    return MonthlyPlanDetailResponse.model_validate(data)
 
 
 @router.post(

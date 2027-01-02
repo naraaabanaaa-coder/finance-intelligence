@@ -6,6 +6,8 @@ Modul ini terpisah sepenuhnya dari ``transactions`` dan dashboard.
 
 from __future__ import annotations
 
+import calendar
+import re
 from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Any
@@ -14,10 +16,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import ErrorCode
-from app.models import Account, MonthlyPlan, MonthlyPlanItem
-from app.repositories import account_repository, category_repository, monthly_plan_repository
+from app.models import Account, MonthlyPlan, MonthlyPlanItem, Transaction
+from app.repositories import (
+    account_repository,
+    category_repository,
+    monthly_plan_repository,
+    transaction_repository,
+)
 from app.schemas.monthly_plan import PLAN_TYPE_LABELS_ID, PlanEntryType
-from app.services import account_service, money_parser
+from app.services import account_service, extraction_service, money_parser
 
 BATAS_JUMLAH_MAKSIMAL = money_parser.BATAS_JUMLAH_MAKSIMAL
 
@@ -127,15 +134,103 @@ def _require_plan(session: Session, *, user_id: str, plan_id: str) -> MonthlyPla
 # ---------------------------------------------------------------------------
 
 
-def _compute_plan_payload(plan: MonthlyPlan, *, include_details: bool) -> dict[str, Any]:
-    """Hitung seluruh angka rencana vs realisasi memakai ``Decimal``."""
+_BUDGET_PREFIX_RE = re.compile(
+    r"^\s*(?:budget(?:ing)?|anggaran|rencana|pos|alokasi|target)\s+",
+    re.IGNORECASE,
+)
+
+
+def _normalize_label(value: str | None) -> str:
+    if not value:
+        return ""
+    return " ".join(value.strip().lower().split())
+
+
+def _budget_status_for_item(
+    *, is_expense: bool, actual: Decimal, planned: Decimal
+) -> tuple[str, str, int]:
+    """Kembalikan ``(budget_status, status_label, over_budget_amount_minor)``."""
+    if is_expense:
+        if actual > planned:
+            return "over_budget", "Melebihi budget", int(actual - planned)
+        if planned > 0 and actual * Decimal(100) >= planned * Decimal(80):
+            return "near_limit", "Hampir habis", 0
+        return "safe", "Aman", 0
+
+    if actual >= planned:
+        return "achieved", "Tercapai", 0
+    return "in_progress", "Belum tercapai", 0
+
+
+def _month_date_range(year: int, month: int) -> tuple[date, date]:
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, 1), date(year, month, last_day)
+
+
+def _fetch_saved_transactions_for_plan(session: Session, plan: MonthlyPlan) -> list[Transaction]:
+    start, end = _month_date_range(plan.year, plan.month)
+    return transaction_repository.list_saved_transactions(
+        session,
+        user_id=plan.user_id,
+        tanggal_dari=start,
+        tanggal_sampai=end,
+    )
+
+
+def _match_transaction_to_item(
+    tx: Transaction,
+    items: list[MonthlyPlanItem],
+) -> MonthlyPlanItem | None:
+    """Cocokkan transaksi tersimpan ke maksimal satu pos budget secara deterministik.
+
+    Urutan:
+    1. Cocok ``type`` dan ``category_id`` sama persis (paling akurat).
+    2. Cadangan: pos tanpa ``category_id`` yang namanya sama persis (case-insensitive)
+       dengan nama kategori transaksi dan ``type`` sama.
+    """
+    if tx.category_id is not None:
+        for item in items:
+            if item.type == tx.type and item.category_id == tx.category_id:
+                return item
+
+    tx_cat_name = _normalize_label(tx.category.name if tx.category is not None else None)
+    if tx_cat_name:
+        for item in items:
+            if (
+                item.type == tx.type
+                and item.category_id is None
+                and _normalize_label(item.name) == tx_cat_name
+            ):
+                return item
+
+    return None
+
+
+def _compute_plan_payload(
+    plan: MonthlyPlan,
+    *,
+    include_details: bool,
+    saved_transactions: list[Transaction] | None = None,
+) -> dict[str, Any]:
+    """Hitung seluruh angka rencana vs realisasi memakai ``Decimal``.
+
+    Realisasi otomatis menggabungkan:
+    1. Transaksi tersimpan (``status='saved'``) pada bulan yang sama dari
+       dashboard / ``Catat Transaksi`` (sumber utama).
+    2. Catatan ``monthly_plan_realizations`` lama bila masih ada.
+    """
+    txs = saved_transactions or []
     actual_by_item: dict[str, Decimal] = {}
     count_by_item: dict[str, int] = {}
+    linked_tx_amount_by_item: dict[str, Decimal] = {}
+    linked_tx_count_by_item: dict[str, int] = {}
 
     actual_income = Decimal(0)
     actual_expense = Decimal(0)
     unplanned_income = Decimal(0)
     unplanned_expense = Decimal(0)
+    linked_tx_total = Decimal(0)
+    linked_tx_rows: list[dict[str, Any]] = []
 
     pockets: dict[str, dict[str, Any]] = {}
 
@@ -168,6 +263,51 @@ def _compute_plan_payload(plan: MonthlyPlan, *, include_details: bool) -> dict[s
             planned_expense += amt
             bucket["planned_expense"] += amt
 
+    # 1. Realisasi otomatis dari transaksi tersimpan (status='saved') bulan ini.
+    for tx in txs:
+        amt = Decimal(tx.amount_minor)
+        linked_tx_total += amt
+        matched = _match_transaction_to_item(tx, plan.items)
+        bucket = _ensure_pocket(tx.account)
+
+        if tx.type == PlanEntryType.INCOME.value:
+            actual_income += amt
+            bucket["actual_income"] += amt
+            if matched is None:
+                unplanned_income += amt
+        else:
+            actual_expense += amt
+            bucket["actual_expense"] += amt
+            if matched is None:
+                unplanned_expense += amt
+
+        if matched is not None:
+            actual_by_item[matched.id] = actual_by_item.get(matched.id, Decimal(0)) + amt
+            count_by_item[matched.id] = count_by_item.get(matched.id, 0) + 1
+            linked_tx_amount_by_item[matched.id] = (
+                linked_tx_amount_by_item.get(matched.id, Decimal(0)) + amt
+            )
+            linked_tx_count_by_item[matched.id] = linked_tx_count_by_item.get(matched.id, 0) + 1
+
+        if include_details:
+            linked_tx_rows.append(
+                {
+                    "id": tx.id,
+                    "type": tx.type,
+                    "type_label": type_label(tx.type),
+                    "amount_minor": int(amt),
+                    "occurred_on": tx.occurred_at.date(),
+                    "description": tx.description or tx.merchant,
+                    "category_id": tx.category_id,
+                    "category_name": tx.category.name if tx.category is not None else None,
+                    "account_id": tx.account_id,
+                    "account_name": tx.account.name,
+                    "matched_plan_item_id": matched.id if matched is not None else None,
+                    "matched_plan_item_name": matched.name if matched is not None else None,
+                }
+            )
+
+    # 2. Catatan realisasi lama (kompatibilitas mundur).
     for real in plan.realizations:
         amt = Decimal(real.amount_minor)
         bucket = _ensure_pocket(real.account)
@@ -188,6 +328,92 @@ def _compute_plan_payload(plan: MonthlyPlan, *, include_details: bool) -> dict[s
             )
             count_by_item[real.plan_item_id] = count_by_item.get(real.plan_item_id, 0) + 1
 
+    over_budget_count = 0
+    total_over_budget = Decimal(0)
+    under_budget_count = 0
+    total_under_budget = Decimal(0)
+    over_budget_names: list[str] = []
+    under_budget_names: list[str] = []
+
+    for item in plan.items:
+        if item.type != PlanEntryType.EXPENSE.value:
+            continue
+        planned = Decimal(item.planned_amount_minor)
+        actual = actual_by_item.get(item.id, Decimal(0))
+        if actual > planned:
+            over_budget_count += 1
+            total_over_budget += actual - planned
+            over_budget_names.append(item.name)
+        elif actual < planned:
+            under_budget_count += 1
+            total_under_budget += planned - actual
+            under_budget_names.append(item.name)
+
+    # Kategori pengeluaran terbesar berdasarkan data aktual (transaksi saved + realisasi lama).
+    expense_by_category: dict[str, Decimal] = {}
+    for tx in txs:
+        if tx.type != PlanEntryType.EXPENSE.value:
+            continue
+        cat_label = tx.category.name if tx.category is not None else "Tanpa kategori"
+        expense_by_category[cat_label] = expense_by_category.get(cat_label, Decimal(0)) + Decimal(
+            tx.amount_minor
+        )
+    for real in plan.realizations:
+        if real.type != PlanEntryType.EXPENSE.value:
+            continue
+        cat_label = real.plan_item.name if real.plan_item is not None else "Di luar rencana"
+        expense_by_category[cat_label] = expense_by_category.get(cat_label, Decimal(0)) + Decimal(
+            real.amount_minor
+        )
+
+    top_cat_name: str | None = None
+    top_cat_amount = Decimal(0)
+    if expense_by_category:
+        top_cat_name, top_cat_amount = max(expense_by_category.items(), key=lambda kv: kv[1])
+
+    days_in_month = calendar.monthrange(plan.year, plan.month)[1]
+    daily_avg_expense = (
+        int(
+            (actual_expense / Decimal(days_in_month)).quantize(
+                Decimal("1"), rounding=ROUND_HALF_EVEN
+            )
+        )
+        if actual_expense > 0
+        else 0
+    )
+    expense_to_income_pct = _progress_percent(actual_expense, actual_income)
+
+    insights: list[str] = []
+    if over_budget_count > 0:
+        daftar = ", ".join(over_budget_names[:3])
+        insights.append(
+            f"{over_budget_count} kategori melebihi anggaran ({daftar}), "
+            f"total kelebihan Rp {int(total_over_budget):,}.".replace(",", ".")
+        )
+    if under_budget_count > 0 and actual_expense > 0:
+        insights.append(
+            f"{under_budget_count} kategori masih di bawah anggaran dengan total "
+            f"penghematan Rp {int(total_under_budget):,}.".replace(",", ".")
+        )
+    if top_cat_name is not None and top_cat_amount > 0:
+        share = _progress_percent(top_cat_amount, actual_expense)
+        share_text = f" ({share:.1f}%)" if share is not None else ""
+        insights.append(
+            f"Pengeluaran aktual terbesar: {top_cat_name} "
+            f"(Rp {int(top_cat_amount):,}{share_text}).".replace(",", ".")
+        )
+    if unplanned_expense > 0:
+        insights.append(
+            f"Ada pengeluaran di luar daftar anggaran sebesar "
+            f"Rp {int(unplanned_expense):,}.".replace(",", ".")
+        )
+    if expense_to_income_pct is not None and actual_income > 0:
+        insights.append(
+            f"Pengeluaran aktual memakai {expense_to_income_pct:.1f}% dari pemasukan aktual."
+        )
+    if actual_expense == 0 and planned_expense > 0:
+        insights.append("Belum ada transaksi pengeluaran aktual yang tercatat pada bulan ini.")
+
     summary = {
         "planned_income_minor": int(planned_income),
         "actual_income_minor": int(actual_income),
@@ -203,7 +429,18 @@ def _compute_plan_payload(plan: MonthlyPlan, *, include_details: bool) -> dict[s
         "unplanned_income_minor": int(unplanned_income),
         "unplanned_expense_minor": int(unplanned_expense),
         "item_count": len(plan.items),
-        "realization_count": len(plan.realizations),
+        "realization_count": len(plan.realizations) + len(txs),
+        "over_budget_count": over_budget_count,
+        "total_over_budget_minor": int(total_over_budget),
+        "under_budget_count": under_budget_count,
+        "total_under_budget_minor": int(total_under_budget),
+        "top_expense_category_name": top_cat_name,
+        "top_expense_category_amount_minor": int(top_cat_amount),
+        "daily_average_expense_minor": daily_avg_expense,
+        "expense_to_income_percent": expense_to_income_pct,
+        "spending_insights": insights,
+        "linked_transaction_count": len(txs),
+        "linked_transaction_amount_minor": int(linked_tx_total),
     }
 
     base: dict[str, Any] = {
@@ -228,6 +465,9 @@ def _compute_plan_payload(plan: MonthlyPlan, *, include_details: bool) -> dict[s
         actual = actual_by_item.get(item.id, Decimal(0))
         remaining = planned - actual
         is_expense = item.type == PlanEntryType.EXPENSE.value
+        budget_status, status_label, over_amount = _budget_status_for_item(
+            is_expense=is_expense, actual=actual, planned=planned
+        )
         item_rows.append(
             {
                 "id": item.id,
@@ -244,8 +484,15 @@ def _compute_plan_payload(plan: MonthlyPlan, *, include_details: bool) -> dict[s
                 "planned_amount_minor": int(planned),
                 "actual_amount_minor": int(actual),
                 "remaining_amount_minor": int(remaining),
+                "over_budget_amount_minor": over_amount,
+                "budget_status": budget_status,
+                "status_label": status_label,
                 "progress_percent": _progress_percent(actual, planned),
                 "realization_count": count_by_item.get(item.id, 0),
+                "linked_transaction_count": linked_tx_count_by_item.get(item.id, 0),
+                "linked_transaction_amount_minor": int(
+                    linked_tx_amount_by_item.get(item.id, Decimal(0))
+                ),
                 "is_over_budget": is_expense and actual > planned,
                 "is_achieved": (not is_expense) and actual >= planned,
                 "notes": item.notes,
@@ -295,8 +542,18 @@ def _compute_plan_payload(plan: MonthlyPlan, *, include_details: bool) -> dict[s
     base["items"] = item_rows
     base["pocket_breakdown"] = pocket_rows
     base["realizations"] = realization_rows
+    base["linked_transactions"] = linked_tx_rows
     base["calculated_by"] = "app"
     return base
+
+
+def _payload_with_transactions(
+    session: Session, plan: MonthlyPlan, *, include_details: bool = True
+) -> dict[str, Any]:
+    saved_txs = _fetch_saved_transactions_for_plan(session, plan)
+    return _compute_plan_payload(
+        plan, include_details=include_details, saved_transactions=saved_txs
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -314,13 +571,13 @@ def list_plans(
     """Daftar ringkasan rencana bulanan milik pengguna."""
     plans = monthly_plan_repository.list_plans(session, user_id=user_id, limit=limit, offset=offset)
     total = monthly_plan_repository.count_plans(session, user_id=user_id)
-    return [_compute_plan_payload(p, include_details=False) for p in plans], total
+    return [_payload_with_transactions(session, p, include_details=False) for p in plans], total
 
 
 def get_plan_detail(session: Session, *, user_id: str, plan_id: str) -> dict[str, Any]:
     """Detail lengkap satu rencana bulanan."""
     plan = _require_plan(session, user_id=user_id, plan_id=plan_id)
-    return _compute_plan_payload(plan, include_details=True)
+    return _payload_with_transactions(session, plan, include_details=True)
 
 
 def get_plan_detail_by_month(
@@ -334,7 +591,7 @@ def get_plan_detail_by_month(
     )
     if plan is None:
         raise _not_found(f"Belum ada rencana untuk {month_label(year, month)}.")
-    return _compute_plan_payload(plan, include_details=True)
+    return _payload_with_transactions(session, plan, include_details=True)
 
 
 def create_plan(
@@ -369,7 +626,7 @@ def create_plan(
         raise _conflict(f"Rencana untuk {month_label(year, month)} sudah ada.") from exc
 
     reloaded = _require_plan(session, user_id=user_id, plan_id=plan.id)
-    return _compute_plan_payload(reloaded, include_details=True)
+    return _payload_with_transactions(session, reloaded, include_details=True)
 
 
 def update_plan(
@@ -393,7 +650,7 @@ def update_plan(
         update_notes=update_notes,
     )
     reloaded = _require_plan(session, user_id=user_id, plan_id=plan.id)
-    return _compute_plan_payload(reloaded, include_details=True)
+    return _payload_with_transactions(session, reloaded, include_details=True)
 
 
 def delete_plan(session: Session, *, user_id: str, plan_id: str) -> None:
@@ -439,7 +696,242 @@ def copy_items_from_month(
         copied += 1
 
     reloaded = _require_plan(session, user_id=user_id, plan_id=target.id)
-    return copied, _compute_plan_payload(reloaded, include_details=True)
+    return copied, _payload_with_transactions(session, reloaded, include_details=True)
+
+
+# ---------------------------------------------------------------------------
+# AI Parsing untuk Budgeting (hanya menghasilkan kandidat, tidak menyimpan)
+# ---------------------------------------------------------------------------
+
+
+_INCOME_KEYWORDS_RE = re.compile(
+    r"\b(?:pemasukan|pendapatan|penghasilan|gaji|bonus|thr|dividen|komisi|omzet|target\s+pemasukan)\b",
+    re.IGNORECASE,
+)
+
+
+def _clean_budget_segment(text: str) -> str:
+    cleaned = _BUDGET_PREFIX_RE.sub("", text.strip().rstrip("."))
+    return " ".join(cleaned.split())
+
+
+def _extract_budget_name(
+    *,
+    source_text: str | None,
+    description: str | None,
+    category_name: str | None,
+    amount_text: str | None,
+) -> str:
+    candidate = (description or "").strip()
+    if candidate:
+        cleaned = _clean_budget_segment(candidate)
+        if cleaned:
+            return cleaned[:120].capitalize() if cleaned.islower() else cleaned[:120]
+
+    raw = _clean_budget_segment(source_text or "")
+    if amount_text and raw:
+        raw = re.sub(re.escape(amount_text.strip()), "", raw, flags=re.IGNORECASE).strip(" ,.-:")
+    raw = re.sub(r"\s+", " ", raw).strip()
+    if raw:
+        return raw[:120].capitalize() if raw.islower() else raw[:120]
+
+    if category_name:
+        return category_name[:120]
+    return "Pos Budget"
+
+
+def parse_budget_text(
+    session: Session,
+    *,
+    user_id: str,
+    plan_id: str,
+    text: str,
+    timezone: str,
+    today: date,
+    client: Any = None,
+) -> dict[str, Any]:
+    """Uraikan kalimat bebas menjadi kandidat pos budget (tanpa menyimpan ke DB).
+
+    Memakai ``extraction_service.parse_text`` agar:
+    - angka uang SELALU di-parse kode (``money_parser``), bukan dihitung AI;
+    - kategori selalu dicocokkan ke daftar kategori milik pengguna;
+    - batas permintaan harian AI tetap ditegakkan.
+    """
+    _require_plan(session, user_id=user_id, plan_id=plan_id)
+    raw_text = (text or "").strip()
+    if not raw_text:
+        raise MonthlyPlanError("Teks budget tidak boleh kosong.")
+
+    raw_segments = extraction_service.split_entry_segments(raw_text, today=today)
+    cleaned_segments = [_clean_budget_segment(seg) for seg in raw_segments if seg.strip()]
+    prepared_text = ", ".join(seg for seg in cleaned_segments if seg) or _clean_budget_segment(
+        raw_text
+    )
+
+    try:
+        hasil = extraction_service.parse_text(
+            session,
+            user_id=user_id,
+            text=prepared_text,
+            timezone=timezone,
+            today=today,
+            client=client,
+            pemeriksa_batas=False,
+        )
+    except extraction_service.ExtractionError as exc:
+        raise MonthlyPlanError(
+            exc.message, code=exc.code, status_code=exc.status_code
+        ) from exc
+
+    accounts = account_repository.list_accounts(session, user_id=user_id, limit=50)
+    default_account = accounts[0] if accounts else None
+
+    if hasil.status == extraction_service.STATUS_PERLU_DIPISAH and hasil.parts:
+        raw_parts = list(hasil.parts)
+    elif hasil.candidate is not None:
+        raw_parts = [hasil]
+    else:
+        return {
+            "status": "needs_review",
+            "message": (
+                hasil.message
+                or "Teks belum bisa dibaca sebagai pos budget. "
+                "Contoh: 'budget makan 3jt, bayar hutang 1,5jt, gaji 8jt'."
+            ),
+            "items": [],
+            "warnings": [],
+        }
+
+    items: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    needs_any_review = False
+
+    if default_account is None:
+        warnings.append(
+            "Belum ada kantong/akun aktif. Buat minimal satu kantong terlebih dahulu "
+            "sebelum menyimpan budget."
+        )
+        needs_any_review = True
+
+    for part in raw_parts:
+        cand = part.candidate
+        if cand is None:
+            continue
+
+        entry_type = cand.type if cand.type in {"income", "expense"} else "expense"
+        hint_text = " ".join(
+            filter(None, [part.source_text or "", cand.description or "", cand.category_name or ""])
+        )
+        if (
+            entry_type != "income"
+            and _INCOME_KEYWORDS_RE.search(hint_text)
+            and (cand.category_id is None or _INCOME_KEYWORDS_RE.search(cand.description or ""))
+        ):
+            entry_type = "income"
+        reasons: list[str] = []
+        if cand.type not in {"income", "expense"}:
+            reasons.append("Jenis pemasukan/pengeluaran perlu dipastikan.")
+
+        if cand.amount_minor is None or cand.amount_minor <= 0:
+            reasons.append("Nominal budget perlu dilengkapi.")
+
+        if cand.category_id is None:
+            reasons.append("Pilih kategori agar realisasi transaksi otomatis terhubung.")
+
+        if default_account is None:
+            reasons.append("Pilih kantong/akun untuk pos budget ini.")
+
+        item_name = _extract_budget_name(
+            source_text=part.source_text or (prepared_text if len(raw_parts) == 1 else None),
+            description=cand.description,
+            category_name=cand.category_name,
+            amount_text=cand.amount_text,
+        )
+
+        item_needs_review = bool(reasons)
+        if item_needs_review:
+            needs_any_review = True
+
+        items.append(
+            {
+                "type": entry_type,
+                "type_label": type_label(entry_type),
+                "name": item_name,
+                "planned_amount_minor": cand.amount_minor,
+                "amount_text": cand.amount_text,
+                "category_id": cand.category_id,
+                "category_name": cand.category_name,
+                "account_id": default_account.id if default_account is not None else None,
+                "account_name": default_account.name if default_account is not None else None,
+                "notes": None,
+                "confidence": cand.confidence,
+                "needs_review": item_needs_review,
+                "reason": " ".join(reasons) if reasons else None,
+            }
+        )
+
+    if not items:
+        return {
+            "status": "needs_review",
+            "message": (
+                "Tidak ada pos budget yang ditemukan. "
+                "Contoh: 'budget makan 3jt, bayar hutang 1,5jt, gaji 8jt'."
+            ),
+            "items": [],
+            "warnings": warnings,
+        }
+
+    return {
+        "status": "needs_review" if needs_any_review else "ready",
+        "message": (
+            f"Ditemukan {len(items)} pos budget. Periksa dan konfirmasi sebelum disimpan."
+            if not needs_any_review
+            else (
+                f"Ditemukan {len(items)} pos budget, sebagian perlu dilengkapi sebelum disimpan."
+            )
+        ),
+        "items": items,
+        "warnings": warnings,
+    }
+
+
+def add_items_batch(
+    session: Session,
+    *,
+    user_id: str,
+    plan_id: str,
+    items: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Simpan beberapa pos budget sekaligus setelah dikonfirmasi pengguna."""
+    plan = _require_plan(session, user_id=user_id, plan_id=plan_id)
+    if not items:
+        raise MonthlyPlanError("Minimal satu pos budget harus dipilih untuk disimpan.")
+
+    for raw in items:
+        _require_account(session, user_id=user_id, account_id=raw["account_id"])
+        clean_category_id = _clean_optional_text(raw.get("category_id"))
+        if clean_category_id is not None:
+            _require_category(session, user_id=user_id, category_id=clean_category_id)
+        clean_name = str(raw["name"]).strip()
+        if not clean_name:
+            raise MonthlyPlanError("Nama pos budget tidak boleh kosong.")
+        _validate_amount(int(raw["planned_amount_minor"]), "Nominal budget")
+
+        monthly_plan_repository.create_item(
+            session,
+            plan_id=plan.id,
+            user_id=user_id,
+            account_id=raw["account_id"],
+            category_id=clean_category_id,
+            entry_type=str(raw["type"]),
+            name=clean_name,
+            planned_amount_minor=int(raw["planned_amount_minor"]),
+            notes=_clean_optional_text(raw.get("notes")),
+            sort_order=int(raw.get("sort_order", 0)),
+        )
+
+    reloaded = _require_plan(session, user_id=user_id, plan_id=plan.id)
+    return _payload_with_transactions(session, reloaded, include_details=True)
 
 
 # ---------------------------------------------------------------------------
@@ -485,7 +977,7 @@ def add_item(
         sort_order=sort_order,
     )
     reloaded = _require_plan(session, user_id=user_id, plan_id=plan.id)
-    return _compute_plan_payload(reloaded, include_details=True)
+    return _payload_with_transactions(session, reloaded, include_details=True)
 
 
 def update_item(
@@ -551,7 +1043,7 @@ def update_item(
         sort_order=sort_order,
     )
     reloaded = _require_plan(session, user_id=user_id, plan_id=plan_id)
-    return _compute_plan_payload(reloaded, include_details=True)
+    return _payload_with_transactions(session, reloaded, include_details=True)
 
 
 def delete_item(session: Session, *, user_id: str, plan_id: str, item_id: str) -> dict[str, Any]:
@@ -565,7 +1057,7 @@ def delete_item(session: Session, *, user_id: str, plan_id: str, item_id: str) -
 
     monthly_plan_repository.delete_item(session, item)
     reloaded = _require_plan(session, user_id=user_id, plan_id=plan_id)
-    return _compute_plan_payload(reloaded, include_details=True)
+    return _payload_with_transactions(session, reloaded, include_details=True)
 
 
 # ---------------------------------------------------------------------------
@@ -648,7 +1140,7 @@ def add_realization(
         description=_clean_optional_text(description),
     )
     reloaded = _require_plan(session, user_id=user_id, plan_id=plan.id)
-    return _compute_plan_payload(reloaded, include_details=True)
+    return _payload_with_transactions(session, reloaded, include_details=True)
 
 
 def update_realization(
@@ -709,7 +1201,7 @@ def update_realization(
         update_description=update_description,
     )
     reloaded = _require_plan(session, user_id=user_id, plan_id=plan_id)
-    return _compute_plan_payload(reloaded, include_details=True)
+    return _payload_with_transactions(session, reloaded, include_details=True)
 
 
 def delete_realization(
@@ -725,4 +1217,4 @@ def delete_realization(
 
     monthly_plan_repository.delete_realization(session, realization)
     reloaded = _require_plan(session, user_id=user_id, plan_id=plan_id)
-    return _compute_plan_payload(reloaded, include_details=True)
+    return _payload_with_transactions(session, reloaded, include_details=True)

@@ -53,6 +53,30 @@ class NarrativeInfo(BaseModel):
     reason: str | None = Field(default=None, description="Alasan kalau ringkasan tidak tersedia")
 
 
+class PocketBalanceItem(BaseModel):
+    """Ringkasan saldo satu kantong aktif di dashboard utama."""
+
+    id: str
+    name: str
+    type: str
+    type_label: str
+    currency: str = "IDR"
+    balance_minor: int
+    icon: str | None = None
+    color: str | None = None
+
+
+class PocketSummaryInfo(BaseModel):
+    """Ringkasan saldo Kantong Utama, Kantong Cash, dan seluruh kantong."""
+
+    total_balance_minor: int = 0
+    main_pocket_balance_minor: int = 0
+    cash_pocket_balance_minor: int = 0
+    has_main_pocket: bool = False
+    has_cash_pocket: bool = False
+    pockets: list[PocketBalanceItem] = Field(default_factory=list)
+
+
 class DashboardSummary(BaseModel):
     """Ringkasan utama keuangan untuk satu periode."""
 
@@ -62,6 +86,9 @@ class DashboardSummary(BaseModel):
     expense_minor: int = Field(description="Total pengeluaran tersimpan")
     net_minor: int = Field(description="Arus kas bersih: pemasukan − pengeluaran")
     total_balance_minor: int = Field(description="Saldo seluruh akun pengguna")
+    pocket_summary: PocketSummaryInfo | None = Field(
+        default=None, description="Ringkasan saldo per kantong (Utama, Cash, dll.)"
+    )
     transaction_count: int
     comparison: ComparisonInfo
     narrative: NarrativeInfo
@@ -121,6 +148,8 @@ __all__ = [
     "DashboardSummary",
     "NarrativeInfo",
     "PeriodInfo",
+    "PocketBalanceItem",
+    "PocketSummaryInfo",
     "TrendPoint",
     "TrendResponse",
 ]

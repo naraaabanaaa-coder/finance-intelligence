@@ -153,10 +153,42 @@ class MonthlyPlanRepository {
     }
   }
 
+  Future<PlanParseAIResult> parseBudgetWithAI({
+    required String planId,
+    required String text,
+  }) async {
+    try {
+      final response = await _apiClient.dio.post<Map<String, dynamic>>(
+        '/plans/$planId/items/parse-ai',
+        data: {'text': text.trim()},
+      );
+      return PlanParseAIResult.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  Future<MonthlyPlanDetailModel> addItemsBatch({
+    required String planId,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    try {
+      final response = await _apiClient.dio.post<Map<String, dynamic>>(
+        '/plans/$planId/items/batch',
+        data: {'items': items},
+      );
+      return MonthlyPlanDetailModel.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
   Future<MonthlyPlanDetailModel> updateItem({
     required String planId,
     required String itemId,
     String? accountId,
+    String? categoryId,
+    bool updateCategory = false,
     String? type,
     String? name,
     int? plannedAmountMinor,
@@ -168,6 +200,10 @@ class MonthlyPlanRepository {
         '/plans/$planId/items/$itemId',
         data: {
           'account_id': ?accountId,
+          if (updateCategory)
+            'category_id': (categoryId != null && categoryId.isNotEmpty)
+                ? categoryId
+                : null,
           'type': ?type,
           if (name != null) 'name': name.trim(),
           'planned_amount_minor': ?plannedAmountMinor,

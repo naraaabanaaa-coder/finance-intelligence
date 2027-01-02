@@ -503,6 +503,26 @@ class TransactionInputController extends ChangeNotifier {
     }
   }
 
+  /// Ubah kantong/akun sumber dana pada draf sebelum dikonfirmasi.
+  Future<void> updateDraftAccount(String transactionId, String accountId) async {
+    _setBusy(true);
+    try {
+      final updated = await _repository.updateTransaction(
+        transactionId: transactionId,
+        accountId: accountId,
+      );
+      _draftTransactions = _draftTransactions
+          .map((tx) => tx.id == updated.id ? updated : tx)
+          .toList();
+    } on ApiException catch (error) {
+      _errorMessage = error.message;
+    } catch (_) {
+      _errorMessage = 'Gagal mengganti kantong sumber dana.';
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   /// Konfirmasi dan simpan seluruh draf yang sudah siap.
   Future<void> confirmDrafts() async {
     if (_draftTransactions.isEmpty) return;

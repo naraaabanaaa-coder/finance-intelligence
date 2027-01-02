@@ -224,13 +224,146 @@ def calculate_balance(session: Session, *, account: Account) -> int:
     total_pemasukan, total_pengeluaran = account_repository.sum_saved_transactions(
         session, account_id=account.id
     )
+    transfer_masuk, transfer_keluar = account_repository.sum_transfers(
+        session, account_id=account.id
+    )
 
     saldo = (
         Decimal(account.opening_balance_minor)
         + Decimal(total_pemasukan)
         - Decimal(total_pengeluaran)
+        + Decimal(transfer_masuk)
+        - Decimal(transfer_keluar)
     )
     return int(saldo)
+
+
+def is_cash_account(account: Account) -> bool:
+    """True bila akun merupakan Kantong Cash / uang tunai."""
+    lower = account.name.lower()
+    return account.type == "cash" or "cash" in lower or "tunai" in lower
+
+
+def is_main_account(account: Account) -> bool:
+    """True bila akun merupakan Kantong Utama / rekening bank utama."""
+    lower = account.name.lower()
+    return (
+        "utama" in lower
+        or "main" in lower
+        or (account.type == "bank" and not is_cash_account(account))
+    )
+
+
+def ensure_default_pockets(
+    session: Session,
+    *,
+    user_id: str,
+    currency: str = "IDR",
+) -> list[Account]:
+    """Pastikan pengguna memiliki minimal Kantong Utama dan Kantong Cash (idempoten).
+
+    Tidak pernah mengubah atau menduplikasi kantong yang sudah ada.
+    """
+    existing = account_repository.list_accounts(
+        session, user_id=user_id, include_archived=True, limit=500
+    )
+    has_main = any(
+        a.name.lower() in {"kantong utama", "main pocket"}
+        or (a.type == "bank" and not a.is_archived)
+        for a in existing
+    )
+    has_cash = any(
+        a.name.lower() in {"kantong cash", "cash pocket"}
+        or (a.type == "cash" and not a.is_archived)
+        for a in existing
+    )
+
+    created: list[Account] = []
+    if not has_main:
+        name = "Kantong Utama"
+        if account_repository.get_account_by_name(session, user_id=user_id, name=name) is None:
+            created.append(
+                account_repository.create_account(
+                    session,
+                    user_id=user_id,
+                    name=name,
+                    account_type="bank",
+                    currency=currency,
+                    opening_balance_minor=0,
+                    icon="wallet",
+                    color="#2563EB",
+                    description="Saldo rekening bank / sumber uang utama",
+                )
+            )
+    if not has_cash:
+        name = "Kantong Cash"
+        if account_repository.get_account_by_name(session, user_id=user_id, name=name) is None:
+            created.append(
+                account_repository.create_account(
+                    session,
+                    user_id=user_id,
+                    name=name,
+                    account_type="cash",
+                    currency=currency,
+                    opening_balance_minor=0,
+                    icon="savings",
+                    color="#16A34A",
+                    description="Saldo uang tunai yang sedang dipegang",
+                )
+            )
+    return created
+
+
+def summarize_pockets(
+    session: Session, *, user_id: str
+) -> dict[str, object]:
+    """Ringkasan saldo Kantong Utama, Kantong Cash, dan total seluruh kantong."""
+    accounts = account_repository.list_accounts(
+        session, user_id=user_id, include_archived=False, limit=500
+    )
+    all_accounts = account_repository.list_accounts(
+        session, user_id=user_id, include_archived=True, limit=500
+    )
+
+    total_balance = 0
+    for acc in all_accounts:
+        total_balance += calculate_balance(session, account=acc)
+
+    main_balance = 0
+    cash_balance = 0
+    has_main = False
+    has_cash = False
+    pocket_items: list[dict[str, object]] = []
+
+    for acc in accounts:
+        bal = calculate_balance(session, account=acc)
+        if is_cash_account(acc):
+            cash_balance += bal
+            has_cash = True
+        elif is_main_account(acc):
+            main_balance += bal
+            has_main = True
+        pocket_items.append(
+            {
+                "id": acc.id,
+                "name": acc.name,
+                "type": acc.type,
+                "type_label": type_label(acc.type),
+                "currency": acc.currency,
+                "balance_minor": bal,
+                "icon": acc.icon,
+                "color": acc.color,
+            }
+        )
+
+    return {
+        "total_balance_minor": total_balance,
+        "main_pocket_balance_minor": main_balance,
+        "cash_pocket_balance_minor": cash_balance,
+        "has_main_pocket": has_main,
+        "has_cash_pocket": has_cash,
+        "pockets": pocket_items,
+    }
 
 
 def type_label(account_type: str) -> str:

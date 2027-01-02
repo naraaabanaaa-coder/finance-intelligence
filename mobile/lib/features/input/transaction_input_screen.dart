@@ -639,6 +639,11 @@ class _TransactionInputScreenState extends State<TransactionInputScreen> {
         for (final tx in controller.draftTransactions) ...[
           _DraftSummaryCard(
             transaction: tx,
+            accounts: controller.accounts,
+            onAccountChanged: controller.isBusy
+                ? null
+                : (accountId) =>
+                    controller.updateDraftAccount(tx.id, accountId),
             onDelete: controller.isBusy
                 ? null
                 : () => controller.removeDraft(tx.id),
@@ -854,10 +859,14 @@ class _TransactionInputScreenState extends State<TransactionInputScreen> {
 class _DraftSummaryCard extends StatelessWidget {
   const _DraftSummaryCard({
     required this.transaction,
+    this.accounts = const [],
+    this.onAccountChanged,
     this.onDelete,
   });
 
   final TransactionModel transaction;
+  final List<dynamic> accounts;
+  final void Function(String accountId)? onAccountChanged;
   final VoidCallback? onDelete;
 
   @override
@@ -917,7 +926,36 @@ class _DraftSummaryCard extends StatelessWidget {
               label: 'Kategori',
               value: transaction.category?.name ?? 'Belum dipilih',
             ),
-            _MetaRow(label: 'Akun', value: transaction.account.name),
+            if (onAccountChanged != null && accounts.length > 1)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey('draft-acc-${transaction.id}-${transaction.account.id}'),
+                  initialValue: transaction.account.id,
+                  isDense: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Sumber kantong',
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                  ),
+                  items: [
+                    for (final acc in accounts)
+                      DropdownMenuItem<String>(
+                        value: acc.id as String,
+                        child: Text(acc.name as String),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null && v != transaction.account.id) {
+                      onAccountChanged!(v);
+                    }
+                  },
+                ),
+              )
+            else
+              _MetaRow(label: 'Kantong', value: transaction.account.name),
             _MetaRow(
               label: 'Tanggal',
               value: CurrencyFormatter.formatDateShort(transaction.occurredAt),

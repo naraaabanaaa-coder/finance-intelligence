@@ -1,4 +1,6 @@
 import 'package:finance_intelligence/core/format/currency_formatter.dart';
+import 'package:finance_intelligence/data/models/account.dart';
+import 'package:finance_intelligence/data/models/category.dart';
 import 'package:finance_intelligence/data/models/transaction.dart';
 import 'package:finance_intelligence/features/transactions/transaction_list_controller.dart';
 import 'package:finance_intelligence/widgets/app_error_banner.dart';
@@ -159,6 +161,9 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
                   TransactionTileCard(
                     transaction: tx,
                     isDeleting: controller.isDeleting(tx.id),
+                    onEdit: controller.canEdit && controller.accounts.isNotEmpty
+                        ? () => _handleEdit(context, controller, tx)
+                        : null,
                     onDelete: () => _handleDelete(context, controller, tx),
                   ),
                 if (controller.items.length < controller.total) ...[
@@ -176,6 +181,47 @@ class _TransactionListScreenState extends State<TransactionListScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _handleEdit(
+    BuildContext context,
+    TransactionListController controller,
+    TransactionModel transaction,
+  ) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => _EditTransactionSheet(
+        transaction: transaction,
+        accounts: controller.accounts,
+        categories: controller.categories,
+        onSave: ({
+          required accountId,
+          categoryId,
+          required type,
+          required amountMinor,
+          required occurredAt,
+          description,
+        }) =>
+            controller.updateTransaction(
+          transactionId: transaction.id,
+          accountId: accountId,
+          categoryId: categoryId,
+          type: type,
+          amountMinor: amountMinor,
+          occurredAt: occurredAt,
+          description: description,
+        ),
+      ),
+    );
+    if (saved == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Transaksi diperbarui & saldo kantong dihitung ulang.'),
+        ),
+      );
+    }
   }
 
   Future<void> _handleDelete(
@@ -269,12 +315,14 @@ class _FilterChipItem extends StatelessWidget {
 class TransactionTileCard extends StatelessWidget {
   const TransactionTileCard({
     required this.transaction,
+    this.onEdit,
     this.onDelete,
     this.isDeleting = false,
     super.key,
   });
 
   final TransactionModel transaction;
+  final VoidCallback? onEdit;
   final VoidCallback? onDelete;
   final bool isDeleting;
 
@@ -351,8 +399,19 @@ class TransactionTileCard extends StatelessWidget {
                 color: amountColor,
               ),
             ),
+            if (onEdit != null && !isDeleting)
+              IconButton(
+                onPressed: onEdit,
+                icon: Icon(
+                  Icons.edit_outlined,
+                  size: 19,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                tooltip: 'Ubah transaksi',
+                visualDensity: VisualDensity.compact,
+              ),
             if (onDelete != null) ...[
-              const SizedBox(width: 4),
+              const SizedBox(width: 2),
               if (isDeleting)
                 const Padding(
                   padding: EdgeInsets.all(8),
@@ -374,6 +433,215 @@ class TransactionTileCard extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                 ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EditTransactionSheet extends StatefulWidget {
+  const _EditTransactionSheet({
+    required this.transaction,
+    required this.accounts,
+    required this.categories,
+    required this.onSave,
+  });
+
+  final TransactionModel transaction;
+  final List<AccountModel> accounts;
+  final List<CategoryModel> categories;
+  final Future<String?> Function({
+    required String accountId,
+    String? categoryId,
+    required String type,
+    required int amountMinor,
+    required DateTime occurredAt,
+    String? description,
+  }) onSave;
+
+  @override
+  State<_EditTransactionSheet> createState() => _EditTransactionSheetState();
+}
+
+class _EditTransactionSheetState extends State<_EditTransactionSheet> {
+  late final TextEditingController _amountController;
+  late final TextEditingController _descController;
+  late String _type;
+  late String _accountId;
+  String? _categoryId;
+  late DateTime _occurredAt;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final tx = widget.transaction;
+    _type = tx.type == 'income' ? 'income' : 'expense';
+    _accountId = widget.accounts.any((a) => a.id == tx.account.id)
+        ? tx.account.id
+        : widget.accounts.first.id;
+    _categoryId = tx.category?.id;
+    _occurredAt = tx.occurredAt;
+    _amountController = TextEditingController(text: tx.amountMinor.toString());
+    _descController = TextEditingController(text: tx.description ?? '');
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    _descController.dispose();
+    super.dispose();
+  }
+
+  List<CategoryModel> get _matchingCategories =>
+      widget.categories.where((c) => c.kind == _type && !c.isArchived).toList();
+
+  Future<void> _submit() async {
+    final digits = _amountController.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final amount = int.tryParse(digits);
+    if (amount == null || amount <= 0) {
+      setState(() => _error = 'Nominal transaksi harus lebih dari nol.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final err = await widget.onSave(
+      accountId: _accountId,
+      categoryId: _categoryId,
+      type: _type,
+      amountMinor: amount,
+      occurredAt: _occurredAt,
+      description: _descController.text.trim(),
+    );
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _saving = false;
+        _error = err;
+      });
+      return;
+    }
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final categories = _matchingCategories;
+    final validCategoryId =
+        categories.any((c) => c.id == _categoryId) ? _categoryId : null;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Ubah Transaksi',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 14),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'expense', label: Text('Pengeluaran')),
+                ButtonSegment(value: 'income', label: Text('Pemasukan')),
+              ],
+              selected: {_type},
+              onSelectionChanged: (s) {
+                setState(() {
+                  _type = s.first;
+                  if (!_matchingCategories.any((c) => c.id == _categoryId)) {
+                    _categoryId = null;
+                  }
+                });
+              },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _accountId,
+              decoration: const InputDecoration(labelText: 'Sumber Kantong'),
+              items: [
+                for (final acc in widget.accounts)
+                  DropdownMenuItem(value: acc.id, child: Text(acc.name)),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _accountId = v);
+              },
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _amountController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Nominal (Rp)',
+              ),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String?>(
+              key: ValueKey('edit-cat-$_type-$validCategoryId'),
+              initialValue: validCategoryId,
+              decoration: const InputDecoration(labelText: 'Kategori'),
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Tanpa kategori'),
+                ),
+                for (final cat in categories)
+                  DropdownMenuItem<String?>(
+                    value: cat.id,
+                    child: Text(cat.name),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _categoryId = v),
+            ),
+            const SizedBox(height: 12),
+            InkWell(
+              onTap: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: _occurredAt,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime.now().add(const Duration(days: 1)),
+                );
+                if (picked != null) {
+                  setState(() => _occurredAt = picked);
+                }
+              },
+              borderRadius: BorderRadius.circular(12),
+              child: InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'Tanggal',
+                  suffixIcon: Icon(Icons.calendar_today, size: 18),
+                ),
+                child: Text(CurrencyFormatter.formatDateShort(_occurredAt)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _descController,
+              decoration: const InputDecoration(labelText: 'Keterangan'),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+            const SizedBox(height: 18),
+            ElevatedButton(
+              onPressed: _saving ? null : _submit,
+              child: Text(_saving ? 'Menyimpan...' : 'Simpan Perubahan'),
+            ),
           ],
         ),
       ),

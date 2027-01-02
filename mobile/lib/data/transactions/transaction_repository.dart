@@ -127,6 +127,155 @@ class TransactionRepository {
     }
   }
 
+  Future<List<AccountModel>> ensureDefaultPockets() async {
+    try {
+      final response = await _apiClient.dio.post<Map<String, dynamic>>(
+        '/accounts/ensure-default-pockets',
+      );
+      final items = response.data?['items'];
+      if (items is! List) return const [];
+      return items
+          .whereType<Map<String, dynamic>>()
+          .map(AccountModel.fromJson)
+          .toList();
+    } on DioException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  Future<AccountActivityModel> fetchAccountActivity(String accountId) async {
+    try {
+      final response = await _apiClient.dio.get<Map<String, dynamic>>(
+        '/accounts/$accountId/activity',
+      );
+      return AccountActivityModel.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  Future<List<AccountTransferModel>> fetchTransfers({
+    String? accountId,
+    String? type,
+    int limit = 100,
+  }) async {
+    try {
+      final response = await _apiClient.dio.get<Map<String, dynamic>>(
+        '/transfers',
+        queryParameters: {
+          if (accountId != null && accountId.isNotEmpty)
+            'account_id': accountId,
+          if (type != null && type.isNotEmpty) 'type': type,
+          'limit': limit,
+        },
+      );
+      final items = response.data?['items'];
+      if (items is! List) return const [];
+      return items
+          .whereType<Map<String, dynamic>>()
+          .map(AccountTransferModel.fromJson)
+          .toList();
+    } on DioException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  Future<AccountTransferModel> createTransfer({
+    required String fromAccountId,
+    required String toAccountId,
+    required int amountMinor,
+    required DateTime occurredAt,
+    String transferType = 'transfer',
+    String? description,
+  }) async {
+    try {
+      final response = await _apiClient.dio.post<Map<String, dynamic>>(
+        '/transfers',
+        data: {
+          'from_account_id': fromAccountId,
+          'to_account_id': toAccountId,
+          'amount_minor': amountMinor,
+          'transfer_type': transferType,
+          'occurred_at': occurredAt.toIso8601String(),
+          if (description != null && description.trim().isNotEmpty)
+            'description': description.trim(),
+        },
+      );
+      return AccountTransferModel.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  Future<AccountTransferModel> updateTransfer({
+    required String transferId,
+    String? fromAccountId,
+    String? toAccountId,
+    int? amountMinor,
+    String? transferType,
+    DateTime? occurredAt,
+    String? description,
+    bool updateDescription = false,
+  }) async {
+    try {
+      final response = await _apiClient.dio.patch<Map<String, dynamic>>(
+        '/transfers/$transferId',
+        data: {
+          'from_account_id': ?fromAccountId,
+          'to_account_id': ?toAccountId,
+          'amount_minor': ?amountMinor,
+          'transfer_type': ?transferType,
+          if (occurredAt != null) 'occurred_at': occurredAt.toIso8601String(),
+          if (updateDescription)
+            'description':
+                (description != null && description.trim().isNotEmpty)
+                    ? description.trim()
+                    : null,
+        },
+      );
+      return AccountTransferModel.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  Future<void> deleteTransfer(String transferId) async {
+    try {
+      await _apiClient.dio.delete<void>('/transfers/$transferId');
+    } on DioException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  Future<TransactionModel> updateTransaction({
+    required String transactionId,
+    String? accountId,
+    String? categoryId,
+    String? type,
+    int? amountMinor,
+    DateTime? occurredAt,
+    String? description,
+    String? merchant,
+  }) async {
+    try {
+      final response = await _apiClient.dio.patch<Map<String, dynamic>>(
+        '/transactions/$transactionId',
+        data: {
+          'account_id': ?accountId,
+          'category_id': ?categoryId,
+          'type': ?type,
+          'amount_minor': ?amountMinor,
+          if (occurredAt != null) 'occurred_at': occurredAt.toIso8601String(),
+          'description': ?description,
+          'merchant': ?merchant,
+        },
+      );
+      return TransactionModel.fromJson(response.data!);
+    } on DioException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
   Future<List<CategoryModel>> fetchCategories({String? kind}) async {
     try {
       final response = await _apiClient.dio.get<Map<String, dynamic>>(

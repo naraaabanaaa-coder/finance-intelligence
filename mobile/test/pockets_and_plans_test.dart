@@ -16,21 +16,22 @@ class _MockMonthlyPlanRepository extends Mock implements MonthlyPlanRepository {
 
 AccountModel _samplePocket({
   String id = 'a_1',
-  String name = 'Kantong Makan',
-  int balance = 500000,
+  String name = 'Kantong Utama',
+  String type = 'bank',
+  int balance = 9000000,
 }) {
   return AccountModel(
     id: id,
     name: name,
-    type: 'pocket',
-    typeLabel: 'Kantong',
+    type: type,
+    typeLabel: type == 'cash' ? 'Uang Tunai' : 'Rekening Bank',
     currency: 'IDR',
     openingBalanceMinor: balance,
     balanceMinor: balance,
     isArchived: false,
-    icon: 'restaurant',
-    color: '#0F766E',
-    description: 'Dana makan harian',
+    icon: 'wallet',
+    color: type == 'cash' ? '#16A34A' : '#2563EB',
+    description: type == 'cash' ? 'Uang tunai' : 'Rekening utama',
   );
 }
 
@@ -43,70 +44,95 @@ MonthlyPlanDetailModel _samplePlan() {
     title: 'Rencana Januari',
     currency: 'IDR',
     summary: const PlanSummaryModel(
-      plannedIncomeMinor: 8000000,
-      actualIncomeMinor: 8000000,
+      plannedIncomeMinor: 10000000,
+      actualIncomeMinor: 10000000,
       incomeDiffMinor: 0,
       incomeProgressPercent: 100.0,
-      plannedExpenseMinor: 2000000,
-      actualExpenseMinor: 1500000,
-      expenseDiffMinor: -500000,
-      expenseRemainingMinor: 500000,
-      expenseProgressPercent: 75.0,
-      plannedNetMinor: 6000000,
-      actualNetMinor: 6500000,
+      plannedExpenseMinor: 7500000,
+      actualExpenseMinor: 6400000,
+      expenseDiffMinor: -1100000,
+      expenseRemainingMinor: 1100000,
+      expenseProgressPercent: 85.33,
+      plannedNetMinor: 2500000,
+      actualNetMinor: 3600000,
       unplannedIncomeMinor: 0,
       unplannedExpenseMinor: 0,
-      itemCount: 1,
+      itemCount: 2,
       realizationCount: 1,
+      overBudgetCount: 1,
+      totalOverBudgetMinor: 500000,
+      underBudgetCount: 1,
+      totalUnderBudgetMinor: 500000,
+      topExpenseCategoryName: 'Makan',
+      topExpenseCategoryAmountMinor: 3500000,
+      dailyAverageExpenseMinor: 206452,
+      spendingInsights: [
+        '1 kategori melebihi anggaran (Makan), total kelebihan Rp 500.000.',
+      ],
     ),
     items: const [
       MonthlyPlanItemModel(
         id: 'mpi_1',
         planId: 'mp_1',
         accountId: 'a_1',
-        accountName: 'Kantong Makan',
-        accountType: 'pocket',
+        accountName: 'Kantong Utama',
+        accountType: 'bank',
+        categoryId: 'c_1',
+        categoryName: 'Makan',
         type: 'expense',
         typeLabel: 'Pengeluaran',
-        name: 'Belanja Dapur',
+        name: 'Makan',
+        plannedAmountMinor: 3000000,
+        actualAmountMinor: 3500000,
+        remainingAmountMinor: -500000,
+        overBudgetAmountMinor: 500000,
+        budgetStatus: 'over_budget',
+        statusLabel: 'Melebihi budget',
+        progressPercent: 116.67,
+        realizationCount: 1,
+        isOverBudget: true,
+        isAchieved: false,
+        sortOrder: 0,
+      ),
+      MonthlyPlanItemModel(
+        id: 'mpi_2',
+        planId: 'mp_1',
+        accountId: 'a_1',
+        accountName: 'Kantong Utama',
+        accountType: 'bank',
+        categoryId: 'c_2',
+        categoryName: 'Bayar hutang',
+        type: 'expense',
+        typeLabel: 'Pengeluaran',
+        name: 'Bayar hutang',
         plannedAmountMinor: 2000000,
         actualAmountMinor: 1500000,
         remainingAmountMinor: 500000,
+        budgetStatus: 'safe',
+        statusLabel: 'Aman',
         progressPercent: 75.0,
         realizationCount: 1,
         isOverBudget: false,
         isAchieved: false,
-        sortOrder: 0,
+        sortOrder: 1,
       ),
     ],
-    pocketBreakdown: const [
-      PocketPlanBreakdownModel(
-        accountId: 'a_1',
-        accountName: 'Kantong Makan',
-        accountType: 'pocket',
-        accountTypeLabel: 'Kantong',
-        plannedIncomeMinor: 0,
-        plannedExpenseMinor: 2000000,
-        plannedNetMinor: -2000000,
-        actualIncomeMinor: 0,
-        actualExpenseMinor: 1500000,
-        actualNetMinor: -1500000,
-        expenseRemainingMinor: 500000,
-      ),
-    ],
-    realizations: [
-      MonthlyPlanRealizationModel(
-        id: 'mpr_1',
-        planId: 'mp_1',
-        planItemId: 'mpi_1',
-        planItemName: 'Belanja Dapur',
-        accountId: 'a_1',
-        accountName: 'Kantong Makan',
+    pocketBreakdown: const [],
+    realizations: const [],
+    linkedTransactions: [
+      BudgetLinkedTransactionModel(
+        id: 't_1',
         type: 'expense',
         typeLabel: 'Pengeluaran',
-        amountMinor: 1500000,
+        amountMinor: 3500000,
         occurredOn: DateTime(2027, 1, 5),
-        description: 'Belanja bulanan',
+        description: 'Belanja makan Januari',
+        categoryId: 'c_1',
+        categoryName: 'Makan',
+        accountId: 'a_1',
+        accountName: 'Kantong Utama',
+        matchedPlanItemId: 'mpi_1',
+        matchedPlanItemName: 'Makan',
       ),
     ],
   );
@@ -135,14 +161,17 @@ void main() {
     expect(model.description, 'Liburan akhir tahun');
   });
 
-  testWidgets('PocketsScreen menampilkan daftar kantong', (tester) async {
+  testWidgets('PocketsScreen menampilkan Kantong Utama, Cash, dan transfer', (
+    tester,
+  ) async {
     final txRepo = FakeTransactionRepository();
     when(() => txRepo.fetchAccounts(includeArchived: false)).thenAnswer(
       (_) async => [
-        _samplePocket(id: 'a_1', name: 'Kantong Makan', balance: 500000),
-        _samplePocket(id: 'a_2', name: 'Kantong Transport', balance: 300000),
+        _samplePocket(id: 'a_1', name: 'Kantong Utama', type: 'bank', balance: 9000000),
+        _samplePocket(id: 'a_2', name: 'Kantong Cash', type: 'cash', balance: 1500000),
       ],
     );
+    when(() => txRepo.fetchTransfers()).thenAnswer((_) async => const []);
 
     final controller = PocketsController(repository: txRepo);
 
@@ -156,24 +185,39 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Kantong Makan'), findsOneWidget);
-    expect(find.text('Kantong Transport'), findsOneWidget);
-    expect(find.text('2 kantong/akun ditampilkan'), findsOneWidget);
+    expect(find.text('Kantong & Tarik Tunai'), findsOneWidget);
+    expect(find.text('Kantong Utama'), findsWidgets);
+    expect(find.text('Kantong Cash'), findsWidgets);
+    expect(find.text('Tarik Tunai'), findsOneWidget);
     expect(find.text('Tambah Kantong'), findsOneWidget);
   });
 
-  testWidgets('MonthlyPlanScreen menampilkan ringkasan, pos rencana, dan realisasi', (
+  testWidgets('MonthlyPlanScreen menampilkan tab Anggaran, Analisis, dan Histori', (
     tester,
   ) async {
     final planRepo = _MockMonthlyPlanRepository();
     final txRepo = FakeTransactionRepository();
+    final sample = _samplePlan();
 
     when(() => planRepo.getPlanByMonth(year: 2027, month: 1)).thenAnswer(
-      (_) async => _samplePlan(),
+      (_) async => sample,
+    );
+    when(() => planRepo.listPlans()).thenAnswer(
+      (_) async => [
+        MonthlyPlanOverviewModel(
+          id: sample.id,
+          year: sample.year,
+          month: sample.month,
+          monthLabel: sample.monthLabel,
+          currency: sample.currency,
+          summary: sample.summary,
+        ),
+      ],
     );
     when(() => txRepo.fetchAccounts()).thenAnswer(
       (_) async => [_samplePocket()],
     );
+    when(() => txRepo.fetchCategories()).thenAnswer((_) async => const []);
 
     final controller = MonthlyPlanController(
       planRepository: planRepo,
@@ -191,23 +235,27 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Januari 2027'), findsOneWidget);
+    expect(find.text('Budgeting Bulanan'), findsOneWidget);
     expect(find.text('Rencana Januari'), findsOneWidget);
-    expect(find.text('Belanja Dapur'), findsOneWidget);
-    expect(find.text('Kantong: Kantong Makan'), findsOneWidget);
+    expect(find.text('Input AI Budgeting'), findsOneWidget);
+    expect(find.text('Makan'), findsOneWidget);
+    expect(find.text('Bayar hutang'), findsOneWidget);
 
-    // Pindah ke tab Realisasi
-    await tester.tap(find.text('Realisasi').first);
+    // Pindah ke tab Analisis (Budget vs Actual)
+    await tester.tap(find.text('Analisis').first);
     await tester.pumpAndSettle();
-    expect(find.text('Belanja bulanan'), findsOneWidget);
+    expect(find.text('Analisis Budget vs Realisasi'), findsOneWidget);
+    expect(find.text('Over Budget'), findsOneWidget);
+    expect(find.text('Under Budget'), findsOneWidget);
+    expect(find.text('Belanja makan Januari'), findsOneWidget);
 
-    // Pindah ke tab Kantong
-    await tester.tap(find.text('Kantong').first);
+    // Pindah ke tab Histori
+    await tester.tap(find.textContaining('Histori').first);
     await tester.pumpAndSettle();
-    expect(find.text('Kantong Makan'), findsOneWidget);
+    expect(find.text('Januari 2027'), findsWidgets);
   });
 
-  testWidgets('MonthlyPlanScreen menampilkan ajakan buat rencana saat bulan kosong', (
+  testWidgets('MonthlyPlanScreen menampilkan ajakan buat budgeting saat bulan kosong', (
     tester,
   ) async {
     final planRepo = _MockMonthlyPlanRepository();
@@ -216,7 +264,9 @@ void main() {
     when(() => planRepo.getPlanByMonth(year: 2027, month: 2)).thenAnswer(
       (_) async => null,
     );
+    when(() => planRepo.listPlans()).thenAnswer((_) async => const []);
     when(() => txRepo.fetchAccounts()).thenAnswer((_) async => const []);
+    when(() => txRepo.fetchCategories()).thenAnswer((_) async => const []);
 
     final controller = MonthlyPlanController(
       planRepository: planRepo,
@@ -234,11 +284,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Belum ada rencana untuk Februari 2027'), findsOneWidget);
-    expect(find.text('Buat Rencana Februari 2027'), findsOneWidget);
+    expect(find.text('Belum ada budgeting untuk Februari 2027'), findsOneWidget);
+    expect(find.text('Buat Budgeting Februari 2027'), findsOneWidget);
   });
 
-  testWidgets('Dialog buat rencana menutup dengan bersih tanpa error dispose', (
+  testWidgets('Dialog buat budgeting menutup dengan bersih tanpa error dispose', (
     tester,
   ) async {
     final planRepo = _MockMonthlyPlanRepository();
@@ -247,6 +297,7 @@ void main() {
     when(() => planRepo.getPlanByMonth(year: 2027, month: 1)).thenAnswer(
       (_) async => null,
     );
+    when(() => planRepo.listPlans()).thenAnswer((_) async => const []);
     when(
       () => planRepo.createPlan(
         year: 2027,
@@ -256,6 +307,7 @@ void main() {
       ),
     ).thenAnswer((_) async => _samplePlan());
     when(() => txRepo.fetchAccounts()).thenAnswer((_) async => const []);
+    when(() => txRepo.fetchCategories()).thenAnswer((_) async => const []);
 
     final controller = MonthlyPlanController(
       planRepository: planRepo,
@@ -273,7 +325,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Buat Rencana Januari 2027'));
+    await tester.tap(find.text('Buat Budgeting Januari 2027'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Rencana Januari');
     await tester.tap(find.text('Buat'));

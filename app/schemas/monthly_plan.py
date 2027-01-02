@@ -104,6 +104,62 @@ class MonthlyPlanRealizationUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=255)
 
 
+class MonthlyPlanBatchItemsCreate(BaseModel):
+    """Data saat menyimpan banyak pos budget sekaligus setelah konfirmasi pengguna."""
+
+    items: list[MonthlyPlanItemCreate] = Field(min_length=1, max_length=50)
+
+
+class PlanParseAIRequest(BaseModel):
+    """Teks bebas bahasa Indonesia untuk diuraikan AI menjadi kandidat budget."""
+
+    text: str = Field(min_length=1, max_length=1000)
+
+
+class ParsedBudgetItemSchema(BaseModel):
+    """Satu kandidat pos budget hasil ekstraksi AI (belum disimpan ke database)."""
+
+    type: str = Field(description="income atau expense")
+    type_label: str
+    name: str
+    planned_amount_minor: int | None = None
+    amount_text: str | None = None
+    category_id: str | None = None
+    category_name: str | None = None
+    account_id: str | None = None
+    account_name: str | None = None
+    notes: str | None = None
+    confidence: float | None = None
+    needs_review: bool = False
+    reason: str | None = None
+
+
+class PlanParseAIResponse(BaseModel):
+    """Kandidat pos budget hasil AI. Wajib dikonfirmasi pengguna sebelum disimpan."""
+
+    status: str = Field(description="ready atau needs_review")
+    message: str
+    items: list[ParsedBudgetItemSchema] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class BudgetLinkedTransactionResponse(BaseModel):
+    """Ringkasan transaksi tersimpan yang otomatis menjadi realisasi bulan ini."""
+
+    id: str
+    type: str
+    type_label: str
+    amount_minor: int
+    occurred_on: date
+    description: str | None = None
+    category_id: str | None = None
+    category_name: str | None = None
+    account_id: str
+    account_name: str
+    matched_plan_item_id: str | None = None
+    matched_plan_item_name: str | None = None
+
+
 class PlanSummaryResponse(BaseModel):
     """Ringkasan angka rencana vs realisasi (dihitung backend dengan Decimal)."""
 
@@ -122,6 +178,17 @@ class PlanSummaryResponse(BaseModel):
     unplanned_expense_minor: int
     item_count: int
     realization_count: int
+    over_budget_count: int = 0
+    total_over_budget_minor: int = 0
+    under_budget_count: int = 0
+    total_under_budget_minor: int = 0
+    top_expense_category_name: str | None = None
+    top_expense_category_amount_minor: int = 0
+    daily_average_expense_minor: int = 0
+    expense_to_income_percent: float | None = None
+    spending_insights: list[str] = Field(default_factory=list)
+    linked_transaction_count: int = 0
+    linked_transaction_amount_minor: int = 0
 
 
 class MonthlyPlanItemResponse(BaseModel):
@@ -143,8 +210,13 @@ class MonthlyPlanItemResponse(BaseModel):
     planned_amount_minor: int
     actual_amount_minor: int
     remaining_amount_minor: int
+    over_budget_amount_minor: int = 0
+    budget_status: str = "safe"
+    status_label: str = "Aman"
     progress_percent: float | None = None
     realization_count: int
+    linked_transaction_count: int = 0
+    linked_transaction_amount_minor: int = 0
     is_over_budget: bool
     is_achieved: bool
     notes: str | None = None
@@ -226,6 +298,7 @@ class MonthlyPlanDetailResponse(BaseModel):
     items: list[MonthlyPlanItemResponse]
     pocket_breakdown: list[PocketPlanBreakdownResponse]
     realizations: list[MonthlyPlanRealizationResponse]
+    linked_transactions: list[BudgetLinkedTransactionResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
     calculated_by: str = Field(default="app")

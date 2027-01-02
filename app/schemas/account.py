@@ -114,3 +114,27 @@ class AccountListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class AccountActivityItem(BaseModel):
+    """Satu baris aktivitas di dalam kantong (transaksi aktual atau transfer)."""
+
+    id: str
+    kind: str = Field(description="transaction, transfer_in, atau transfer_out")
+    title: str
+    subtitle: str
+    amount_minor: int
+    signed_amount_minor: int
+    currency: str
+    occurred_at: datetime
+    transfer_type: str | None = None
+    counterparty_account_name: str | None = None
+    category_name: str | None = None
+
+
+class AccountActivityResponse(BaseModel):
+    """Histori lengkap transaksi & transfer pada satu kantong."""
+
+    account: AccountResponse
+    items: list[AccountActivityItem]
+    total: int

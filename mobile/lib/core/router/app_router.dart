@@ -104,6 +104,7 @@ GoRouter createAppRouter(
             create: (_) => DashboardController(
               repository: dashboardRepository,
               refreshNotifier: refreshNotifier,
+              monthlyPlanRepository: monthlyPlanRepository,
             ),
             child: const DashboardScreen(),
           ),
@@ -115,6 +116,7 @@ GoRouter createAppRouter(
             create: (_) => TransactionListController(
               repository: dashboardRepository,
               refreshNotifier: refreshNotifier,
+              transactionRepository: transactionRepository,
             ),
             child: const TransactionListScreen(),
           ),
@@ -139,7 +141,10 @@ GoRouter createAppRouter(
       GoRoute(
         path: '/pockets',
         builder: (context, state) => ChangeNotifierProvider<PocketsController>(
-          create: (_) => PocketsController(repository: transactionRepository),
+          create: (_) => PocketsController(
+            repository: transactionRepository,
+            refreshNotifier: refreshNotifier,
+          ),
           child: const PocketsScreen(),
         ),
       ),
@@ -151,6 +156,7 @@ GoRouter createAppRouter(
             create: (_) => MonthlyPlanController(
               planRepository: monthlyPlanRepository,
               transactionRepository: transactionRepository,
+              refreshNotifier: refreshNotifier,
             ),
             child: const MonthlyPlanScreen(),
           ),

@@ -1,8 +1,10 @@
 import 'package:finance_intelligence/core/errors/api_error.dart';
 import 'package:finance_intelligence/data/models/account.dart';
+import 'package:finance_intelligence/data/models/category.dart';
 import 'package:finance_intelligence/data/models/monthly_plan.dart';
 import 'package:finance_intelligence/data/plans/monthly_plan_repository.dart';
 import 'package:finance_intelligence/data/transactions/transaction_repository.dart';
+import 'package:finance_intelligence/features/input/dashboard_refresh_notifier.dart';
 import 'package:material_ui/material_ui.dart';
 
 const List<String> _monthNamesId = [
@@ -33,6 +35,7 @@ class MonthlyPlanController extends ChangeNotifier {
   MonthlyPlanController({
     required this._planRepository,
     required this._transactionRepository,
+    this._refreshNotifier,
     DateTime? initialMonth,
   }) {
     final now = initialMonth ?? DateTime.now();
@@ -42,24 +45,35 @@ class MonthlyPlanController extends ChangeNotifier {
 
   final MonthlyPlanRepository _planRepository;
   final TransactionRepository _transactionRepository;
+  final DashboardRefreshNotifier? _refreshNotifier;
 
   late int _year;
   late int _month;
 
   MonthlyPlanDetailModel? _plan;
+  List<MonthlyPlanOverviewModel> _history = const [];
   List<AccountModel> _accounts = const [];
+  List<CategoryModel> _categories = const [];
   bool _isLoading = false;
   bool _isBusy = false;
+  bool _isParsingAI = false;
   String? _errorMessage;
 
   int get year => _year;
   int get month => _month;
   String get monthLabel => formatMonthYearId(_year, _month);
   MonthlyPlanDetailModel? get plan => _plan;
+  List<MonthlyPlanOverviewModel> get history => _history;
   List<AccountModel> get accounts => _accounts;
+  List<CategoryModel> get categories => _categories;
   bool get isLoading => _isLoading;
   bool get isBusy => _isBusy;
+  bool get isParsingAI => _isParsingAI;
   String? get errorMessage => _errorMessage;
+
+  void _notifyDashboard() {
+    _refreshNotifier?.notifyTransactionSaved();
+  }
 
   (int, int) get previousMonth {
     if (_month == 1) return (_year - 1, 12);
@@ -73,10 +87,14 @@ class MonthlyPlanController extends ChangeNotifier {
     try {
       final results = await Future.wait([
         _planRepository.getPlanByMonth(year: _year, month: _month),
+        _planRepository.listPlans(),
         _transactionRepository.fetchAccounts(),
+        _transactionRepository.fetchCategories(),
       ]);
       _plan = results[0] as MonthlyPlanDetailModel?;
-      _accounts = results[1] as List<AccountModel>;
+      _history = results[1] as List<MonthlyPlanOverviewModel>;
+      _accounts = results[2] as List<AccountModel>;
+      _categories = results[3] as List<CategoryModel>;
     } on ApiException catch (e) {
       _errorMessage = e.message;
     } catch (_) {
@@ -85,6 +103,12 @@ class MonthlyPlanController extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  Future<void> selectMonth(int year, int month) async {
+    _year = year;
+    _month = month;
+    await load();
   }
 
   Future<void> changeMonth(int deltaMonths) async {
@@ -150,13 +174,14 @@ class MonthlyPlanController extends ChangeNotifier {
   Future<String?> addOrUpdateItem({
     String? existingItemId,
     required String accountId,
+    String? categoryId,
     required String type,
     required String name,
     required int plannedAmountMinor,
     String? notes,
   }) async {
     final current = _plan;
-    if (current == null) return 'Rencana belum dibuat.';
+    if (current == null) return 'Budget belum dibuat.';
     _isBusy = true;
     _errorMessage = null;
     notifyListeners();
@@ -165,6 +190,7 @@ class MonthlyPlanController extends ChangeNotifier {
         _plan = await _planRepository.addItem(
           planId: current.id,
           accountId: accountId,
+          categoryId: categoryId,
           type: type,
           name: name,
           plannedAmountMinor: plannedAmountMinor,
@@ -175,6 +201,8 @@ class MonthlyPlanController extends ChangeNotifier {
           planId: current.id,
           itemId: existingItemId,
           accountId: accountId,
+          categoryId: categoryId,
+          updateCategory: true,
           type: type,
           name: name,
           plannedAmountMinor: plannedAmountMinor,
@@ -182,12 +210,64 @@ class MonthlyPlanController extends ChangeNotifier {
           updateNotes: true,
         );
       }
+      _notifyDashboard();
       return null;
     } on ApiException catch (e) {
       _errorMessage = e.message;
       return e.message;
     } catch (_) {
-      const msg = 'Gagal menyimpan pos rencana.';
+      const msg = 'Gagal menyimpan pos budget.';
+      _errorMessage = msg;
+      return msg;
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<(PlanParseAIResult?, String?)> parseBudgetWithAI(String text) async {
+    final current = _plan;
+    if (current == null) return (null, 'Buat budget bulan ini terlebih dahulu.');
+    _isParsingAI = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final result = await _planRepository.parseBudgetWithAI(
+        planId: current.id,
+        text: text,
+      );
+      return (result, null);
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      return (null, e.message);
+    } catch (_) {
+      const msg = 'AI sedang tidak dapat memproses teks budget. Coba tambah manual.';
+      _errorMessage = msg;
+      return (null, msg);
+    } finally {
+      _isParsingAI = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> saveBudgetBatch(List<Map<String, dynamic>> items) async {
+    final current = _plan;
+    if (current == null) return 'Budget belum dibuat.';
+    _isBusy = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      _plan = await _planRepository.addItemsBatch(
+        planId: current.id,
+        items: items,
+      );
+      _notifyDashboard();
+      return null;
+    } on ApiException catch (e) {
+      _errorMessage = e.message;
+      return e.message;
+    } catch (_) {
+      const msg = 'Gagal menyimpan daftar pos budget.';
       _errorMessage = msg;
       return msg;
     } finally {
@@ -207,6 +287,7 @@ class MonthlyPlanController extends ChangeNotifier {
         planId: current.id,
         itemId: itemId,
       );
+      _notifyDashboard();
       return null;
     } on ApiException catch (e) {
       _errorMessage = e.message;

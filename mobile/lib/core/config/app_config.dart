@@ -21,9 +21,9 @@ class AppConfig {
   /// Awalan rute API versi 1.
   static const String apiV1Path = '/api/v1';
 
-  /// Batas waktu koneksi HTTP dalam detik.
-  static const Duration connectTimeout = Duration(seconds: 10);
+  /// Batas waktu koneksi HTTP dalam detik (cukup longgar untuk cold start Render).
+  static const Duration connectTimeout = Duration(seconds: 30);
 
-  /// Batas waktu menerima jawaban HTTP dalam detik.
-  static const Duration receiveTimeout = Duration(seconds: 20);
+  /// Batas waktu menerima jawaban HTTP dalam detik (cukup longgar untuk cold start Render).
+  static const Duration receiveTimeout = Duration(seconds: 60);
 }

@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from app.models.recurring_rule import RecurringRule
     from app.models.refresh_token import RefreshToken
     from app.models.transaction import Transaction
+    from app.models.transfer import AccountTransfer
 
 
 class User(Base, TimestampMixin):
@@ -46,6 +47,9 @@ class User(Base, TimestampMixin):
         back_populates="user", cascade="all, delete-orphan"
     )
     transactions: Mapped[list[Transaction]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    transfers: Mapped[list[AccountTransfer]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
     recurring_rules: Mapped[list[RecurringRule]] = relationship(

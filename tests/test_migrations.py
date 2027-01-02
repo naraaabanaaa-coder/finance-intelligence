@@ -18,6 +18,7 @@ from app.models import Base
 
 ROOT = Path(__file__).resolve().parent.parent
 EXPECTED_TABLES = {
+    "account_transfers",
     "accounts",
     "audit_log",
     "categories",

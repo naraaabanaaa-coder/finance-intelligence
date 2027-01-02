@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
@@ -624,12 +625,59 @@ class HasilDraf:
         return any(not item.is_answered for item in self.klarifikasi)
 
 
-def _pilih_akun(session: Session, *, user_id: str, account_id: str | None) -> str:
+_CASH_HINT_RE = re.compile(
+    r"\b(?:kantong\s+cash|kantong\s+tunai|uang\s+tunai|tunai|cash|dompet\s+tunai)\b",
+    re.IGNORECASE,
+)
+
+
+def _deteksi_akun_dari_teks(
+    session: Session, *, user_id: str, raw_input: str | None
+) -> str | None:
+    """Cocokkan nama kantong/akun yang disebut eksplisit di kalimat transaksi.
+
+    Contoh: ``"beli kopi 25rb pakai cash"`` -> pilih Kantong Cash.
+    """
+    if not raw_input or not raw_input.strip():
+        return None
+    teks = raw_input.strip().lower()
+    accounts = account_repository.list_accounts(session, user_id=user_id, limit=100)
+    if not accounts:
+        return None
+
+    # 1. Cocokkan nama akun lengkap (prioritas nama terpanjang dulu).
+    sorted_accounts = sorted(accounts, key=lambda a: len(a.name), reverse=True)
+    for acc in sorted_accounts:
+        nama = acc.name.strip().lower()
+        if len(nama) >= 3 and re.search(rf"\b{re.escape(nama)}\b", teks):
+            return acc.id
+
+    # 2. Kata kunci uang tunai / cash -> pilih kantong bertipe 'cash' pertama.
+    if _CASH_HINT_RE.search(teks):
+        for acc in accounts:
+            if acc.type == "cash" or "cash" in acc.name.lower() or "tunai" in acc.name.lower():
+                return acc.id
+
+    return None
+
+
+def _pilih_akun(
+    session: Session,
+    *,
+    user_id: str,
+    account_id: str | None,
+    raw_input: str | None = None,
+) -> str:
     """Tentukan akun yang dipakai draf.
 
-    Kalau pengguna menyebut akun, akun itu dipakai (kalau ada dan tidak
-    diarsipkan). Kalau tidak, akun non-arsip pertama yang dipakai.
+    Kalau teks secara eksplisit menyebut kantong uang (misalnya "pakai cash"),
+    kantong itu diprioritaskan. Kalau tidak, pakai pilihan pengguna atau akun
+    non-arsip pertama.
     """
+    detected_id = _deteksi_akun_dari_teks(session, user_id=user_id, raw_input=raw_input)
+    if detected_id is not None:
+        return detected_id
+
     if account_id:
         akun = account_repository.get_account(session, user_id=user_id, account_id=account_id)
         if akun is None:
@@ -709,7 +757,9 @@ def buat_draf(
     if hari_ini is None:
         hari_ini = _tanggal_pengguna(timezone_pengguna)
 
-    akun_id = _pilih_akun(session, user_id=user_id, account_id=account_id)
+    akun_id = _pilih_akun(
+        session, user_id=user_id, account_id=account_id, raw_input=raw_input
+    )
 
     tipe = kandidat.type if kandidat.type in {"income", "expense"} else "unknown"
     amount = kandidat.amount_minor if kandidat.amount_minor and kandidat.amount_minor > 0 else 0

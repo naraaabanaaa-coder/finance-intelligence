@@ -22,6 +22,7 @@ from app.repositories import (
     forecast_repository,
     recurring_repository,
     transaction_repository,
+    transfer_repository,
 )
 
 router = APIRouter(prefix="/export", tags=["ekspor"])
@@ -129,6 +130,7 @@ def export_backup_json(
     )
     recurring = recurring_repository.list_recurring_rules(session, user_id=current_user.id)
     forecasts = forecast_repository.list_forecasts(session, user_id=current_user.id, limit=10_000)
+    transfers = transfer_repository.list_transfers(session, user_id=current_user.id, limit=10_000)
 
     audit_log_repository.add_audit_log(
         session,
@@ -229,5 +231,18 @@ def export_backup_json(
                 "actual_net_minor": f.actual_net_minor,
             }
             for f in forecasts
+        ],
+        "transfers": [
+            {
+                "id": tr.id,
+                "from_account_id": tr.from_account_id,
+                "to_account_id": tr.to_account_id,
+                "amount_minor": tr.amount_minor,
+                "currency": tr.currency,
+                "transfer_type": tr.transfer_type,
+                "occurred_at": tr.occurred_at.isoformat(),
+                "description": tr.description,
+            }
+            for tr in transfers
         ],
     }

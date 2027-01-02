@@ -8,7 +8,7 @@ from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Account, Transaction, TransactionStatus
+from app.models import Account, AccountTransfer, Transaction, TransactionStatus
 
 
 def list_accounts(
@@ -166,3 +166,17 @@ def sum_saved_transactions(session: Session, *, account_id: str) -> tuple[int, i
     total_pengeluaran = session.scalar(stmt_expend) or 0
 
     return int(total_pemasukan), int(total_pengeluaran)
+
+
+def sum_transfers(session: Session, *, account_id: str) -> tuple[int, int]:
+    """Jumlahkan perpindahan antar-kantong untuk akun ini.
+
+    Mengembalikan ``(transfer_masuk, transfer_keluar)`` dalam satuan terkecil.
+    """
+    stmt_in = select(func.coalesce(func.sum(AccountTransfer.amount_minor), 0)).where(
+        AccountTransfer.to_account_id == account_id
+    )
+    stmt_out = select(func.coalesce(func.sum(AccountTransfer.amount_minor), 0)).where(
+        AccountTransfer.from_account_id == account_id
+    )
+    return int(session.scalar(stmt_in) or 0), int(session.scalar(stmt_out) or 0)

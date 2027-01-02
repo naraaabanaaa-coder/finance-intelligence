@@ -174,9 +174,9 @@ def build_summary(
         baris, baris_sebelumnya, tipe=calculator.TIPE_PENGELUARAN
     )
 
-    # Saldo seluruh akun: saldo awal + SEMUA transaksi tersimpan, bukan cuma
-    # yang terjadi di periode ini. Ini saldo seperti yang dilihat pengguna.
-    total_saldo = _total_saldo(session, user_id=user_id)
+    # Saldo seluruh akun: saldo awal + SEMUA transaksi tersimpan + transfer.
+    pocket_summary = account_service.summarize_pockets(session, user_id=user_id)
+    total_saldo = int(pocket_summary["total_balance_minor"])  # type: ignore[arg-type]
 
     ada_pembanding = (
         perbandingan_pengeluaran.has_previous_data or perbandingan_pemasukan.has_previous_data
@@ -221,6 +221,7 @@ def build_summary(
         "expense_minor": int(pengeluaran),
         "net_minor": int(bersih),
         "total_balance_minor": total_saldo,
+        "pocket_summary": pocket_summary,
         "transaction_count": calculator.count_transactions(baris),
         "comparison": perbandingan,
         "narrative": narasi,

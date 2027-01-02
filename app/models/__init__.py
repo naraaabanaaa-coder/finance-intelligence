@@ -26,10 +26,12 @@ from app.models.transaction import (
     TransactionStatus,
     TransactionType,
 )
+from app.models.transfer import AccountTransfer, TransferType
 from app.models.user import User
 
 __all__ = [
     "Account",
+    "AccountTransfer",
     "AuditAction",
     "AuditLog",
     "Base",
@@ -47,6 +49,7 @@ __all__ = [
     "Transaction",
     "TransactionStatus",
     "TransactionType",
+    "TransferType",
     "User",
     "new_id",
     "utcnow",

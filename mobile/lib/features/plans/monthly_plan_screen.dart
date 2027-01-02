@@ -1,16 +1,19 @@
 import 'package:finance_intelligence/core/format/currency_formatter.dart';
 import 'package:finance_intelligence/data/models/account.dart';
+import 'package:finance_intelligence/data/models/category.dart';
 import 'package:finance_intelligence/data/models/monthly_plan.dart';
 import 'package:finance_intelligence/features/plans/monthly_plan_controller.dart';
-import 'package:finance_intelligence/features/pockets/pockets_screen.dart';
 import 'package:finance_intelligence/widgets/app_error_banner.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-enum _PlanSection { items, realizations, pockets }
+enum _BudgetTab { plan, analysis, history }
 
-/// Layar perencanaan keuangan satu bulan dan pencatatan realisasi terpisah.
+/// Dashboard Budgeting Bulanan (TERPISAH dari Dashboard Keuangan Utama).
+///
+/// Menyimpan rencana keuangan bulanan saja. Angka aktual pada tab Analisis
+/// diambil read-only dari transaksi aktual berstatus `saved`.
 class MonthlyPlanScreen extends StatefulWidget {
   const MonthlyPlanScreen({super.key});
 
@@ -19,7 +22,7 @@ class MonthlyPlanScreen extends StatefulWidget {
 }
 
 class _MonthlyPlanScreenState extends State<MonthlyPlanScreen> {
-  _PlanSection _section = _PlanSection.items;
+  _BudgetTab _tab = _BudgetTab.plan;
 
   @override
   void initState() {
@@ -45,7 +48,7 @@ class _MonthlyPlanScreenState extends State<MonthlyPlanScreen> {
     );
     if (created == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Rencana bulanan berhasil dibuat.')),
+        const SnackBar(content: Text('Budgeting bulanan berhasil dibuat.')),
       );
     }
   }
@@ -58,7 +61,7 @@ class _MonthlyPlanScreenState extends State<MonthlyPlanScreen> {
         builder: (context) => AlertDialog(
           title: const Text('Belum Ada Kantong'),
           content: const Text(
-            'Buat minimal satu kantong terlebih dahulu sebelum menambah pos rencana.',
+            'Buat minimal satu kantong terlebih dahulu sebelum menambah pos anggaran.',
           ),
           actions: [
             TextButton(
@@ -85,9 +88,11 @@ class _MonthlyPlanScreenState extends State<MonthlyPlanScreen> {
       useSafeArea: true,
       builder: (context) => _PlanItemSheet(
         accounts: controller.accounts,
+        categories: controller.categories,
         existing: existing,
         onSave: ({
           required accountId,
+          categoryId,
           required type,
           required name,
           required plannedAmountMinor,
@@ -96,6 +101,7 @@ class _MonthlyPlanScreenState extends State<MonthlyPlanScreen> {
             controller.addOrUpdateItem(
           existingItemId: existing?.id,
           accountId: accountId,
+          categoryId: categoryId,
           type: type,
           name: name,
           plannedAmountMinor: plannedAmountMinor,
@@ -108,71 +114,38 @@ class _MonthlyPlanScreenState extends State<MonthlyPlanScreen> {
         SnackBar(
           content: Text(
             existing == null
-                ? 'Pos rencana ditambahkan.'
-                : 'Pos rencana diperbarui.',
+                ? 'Pos anggaran ditambahkan.'
+                : 'Pos anggaran diperbarui.',
           ),
         ),
       );
     }
   }
 
-  Future<void> _showRealizationSheet({
-    MonthlyPlanItemModel? presetItem,
-    MonthlyPlanRealizationModel? existing,
-  }) async {
+  Future<void> _showAIBudgetSheet() async {
     final controller = context.read<MonthlyPlanController>();
-    final plan = controller.plan;
-    if (plan == null) return;
-
+    if (controller.plan == null) return;
     if (controller.accounts.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tambahkan kantong terlebih dahulu.')),
+        const SnackBar(
+          content: Text('Siapkan minimal satu kantong sebelum memakai AI Budgeting.'),
+        ),
       );
       return;
     }
-
-    final now = DateTime.now();
-    final defaultDate = (now.year == plan.year && now.month == plan.month)
-        ? now
-        : DateTime(plan.year, plan.month, 1);
 
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => _RealizationSheet(
-        accounts: controller.accounts,
-        items: plan.items,
-        presetItem: presetItem,
-        existing: existing,
-        defaultDate: defaultDate,
-        onSave: ({
-          required amountMinor,
-          planItemId,
-          accountId,
-          type,
-          occurredOn,
-          description,
-        }) =>
-            controller.addOrUpdateRealization(
-          existingRealizationId: existing?.id,
-          amountMinor: amountMinor,
-          planItemId: planItemId,
-          accountId: accountId,
-          type: type,
-          occurredOn: occurredOn,
-          description: description,
-        ),
+      builder: (context) => _AIBudgetInputSheet(
+        controller: controller,
       ),
     );
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            existing == null
-                ? 'Realisasi berhasil dicatat.'
-                : 'Realisasi berhasil diperbarui.',
-          ),
+        const SnackBar(
+          content: Text('Rencana anggaran AI berhasil disimpan.'),
         ),
       );
     }
@@ -187,7 +160,7 @@ class _MonthlyPlanScreenState extends State<MonthlyPlanScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Rencana & Realisasi'),
+        title: const Text('Budgeting Bulanan'),
         actions: [
           IconButton(
             onPressed: () async {
@@ -204,24 +177,12 @@ class _MonthlyPlanScreenState extends State<MonthlyPlanScreen> {
           ),
         ],
       ),
-      floatingActionButton: plan == null
+      floatingActionButton: plan == null || _tab == _BudgetTab.history
           ? null
           : FloatingActionButton.extended(
-              onPressed: controller.isBusy
-                  ? null
-                  : () {
-                      if (_section == _PlanSection.realizations) {
-                        _showRealizationSheet();
-                      } else {
-                        _showItemSheet();
-                      }
-                    },
+              onPressed: controller.isBusy ? null : () => _showItemSheet(),
               icon: const Icon(Icons.add),
-              label: Text(
-                _section == _PlanSection.realizations
-                    ? 'Catat Realisasi'
-                    : 'Tambah Pos',
-              ),
+              label: const Text('Tambah Anggaran'),
             ),
       body: SafeArea(
         child: RefreshIndicator(
@@ -229,7 +190,7 @@ class _MonthlyPlanScreenState extends State<MonthlyPlanScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
             children: [
-              // Pemilih bulan
+              // Pemilih bulan & tahun
               Card(
                 child: Padding(
                   padding:
@@ -276,137 +237,135 @@ class _MonthlyPlanScreenState extends State<MonthlyPlanScreen> {
                   padding: EdgeInsets.symmetric(vertical: 48),
                   child: Center(child: CircularProgressIndicator()),
                 )
-              else if (plan == null)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.event_note_outlined,
-                          size: 48,
-                          color: colorScheme.primary,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Belum ada rencana untuk ${controller.monthLabel}',
-                          textAlign: TextAlign.center,
-                          style: textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Susun rencana uang masuk dan keluar terlebih dahulu, '
-                          'lalu catat realisasinya sepanjang bulan. Data ini terpisah '
-                          'dari transaksi dashboard.',
-                          textAlign: TextAlign.center,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        FilledButton.icon(
-                          onPressed:
-                              controller.isBusy ? null : _showCreatePlanDialog,
-                          icon: const Icon(Icons.add),
-                          label: Text('Buat Rencana ${controller.monthLabel}'),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
               else ...[
-                _PlanSummaryCard(plan: plan),
+                SegmentedButton<_BudgetTab>(
+                  segments: [
+                    const ButtonSegment(
+                      value: _BudgetTab.plan,
+                      label: Text('Anggaran'),
+                      icon: Icon(Icons.event_note_outlined, size: 18),
+                    ),
+                    const ButtonSegment(
+                      value: _BudgetTab.analysis,
+                      label: Text('Analisis'),
+                      icon: Icon(Icons.analytics_outlined, size: 18),
+                    ),
+                    ButtonSegment(
+                      value: _BudgetTab.history,
+                      label: Text('Histori (${controller.history.length})'),
+                      icon: const Icon(Icons.history, size: 18),
+                    ),
+                  ],
+                  selected: {_tab},
+                  onSelectionChanged: (s) => setState(() => _tab = s.first),
+                ),
                 const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed:
-                          controller.isBusy ? null : () => _showRealizationSheet(),
-                      icon: const Icon(Icons.payments_outlined, size: 18),
-                      label: const Text('Catat Realisasi'),
+                if (_tab == _BudgetTab.history)
+                  _HistorySection(
+                    history: controller.history,
+                    selectedYear: controller.year,
+                    selectedMonth: controller.month,
+                    onSelect: (y, m) async {
+                      await controller.selectMonth(y, m);
+                      if (mounted) {
+                        setState(() => _tab = _BudgetTab.plan);
+                      }
+                    },
+                  )
+                else if (plan == null)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.event_note_outlined,
+                            size: 48,
+                            color: colorScheme.primary,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Belum ada budgeting untuk ${controller.monthLabel}',
+                            textAlign: TextAlign.center,
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Budgeting adalah rencana pemasukan dan alokasi '
+                            'pengeluaran bulanan. Transaksi aktual dicatat di '
+                            'Dashboard Keuangan Utama dan tidak mengubah angka budget.',
+                            textAlign: TextAlign.center,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton.icon(
+                            onPressed:
+                                controller.isBusy ? null : _showCreatePlanDialog,
+                            icon: const Icon(Icons.add),
+                            label: Text('Buat Budgeting ${controller.monthLabel}'),
+                          ),
+                        ],
+                      ),
                     ),
-                    OutlinedButton.icon(
-                      onPressed: controller.isBusy
-                          ? null
-                          : () async {
-                              final (count, err) =
-                                  await controller.copyFromPreviousMonth();
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    err ??
-                                        '$count pos disalin dari bulan sebelumnya.',
+                  )
+                else if (_tab == _BudgetTab.plan) ...[
+                  _BudgetSummaryCard(plan: plan),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed:
+                            controller.isBusy ? null : _showAIBudgetSheet,
+                        icon: const Icon(Icons.auto_awesome, size: 18),
+                        label: const Text('Input AI Budgeting'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: controller.isBusy
+                            ? null
+                            : () async {
+                                final (count, err) =
+                                    await controller.copyFromPreviousMonth();
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      err ??
+                                          '$count pos anggaran disalin dari bulan lalu.',
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
-                      icon: const Icon(Icons.copy_outlined, size: 18),
-                      label: const Text('Salin Bulan Lalu'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                SegmentedButton<_PlanSection>(
-                  segments: const [
-                    ButtonSegment(
-                      value: _PlanSection.items,
-                      label: Text('Rencana'),
-                      icon: Icon(Icons.list_alt, size: 18),
-                    ),
-                    ButtonSegment(
-                      value: _PlanSection.realizations,
-                      label: Text('Realisasi'),
-                      icon: Icon(Icons.receipt_long, size: 18),
-                    ),
-                    ButtonSegment(
-                      value: _PlanSection.pockets,
-                      label: Text('Kantong'),
-                      icon: Icon(Icons.account_balance_wallet_outlined, size: 18),
-                    ),
-                  ],
-                  selected: {_section},
-                  onSelectionChanged: (selected) {
-                    setState(() => _section = selected.first);
-                  },
-                ),
-                const SizedBox(height: 14),
-                if (_section == _PlanSection.items)
-                  _ItemsSection(
+                                );
+                              },
+                        icon: const Icon(Icons.copy_outlined, size: 18),
+                        label: const Text('Salin Bulan Lalu'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  _BudgetItemsSection(
                     plan: plan,
-                    onAddRealization: (item) =>
-                        _showRealizationSheet(presetItem: item),
                     onEdit: (item) => _showItemSheet(existing: item),
                     onDelete: (item) async {
                       final err = await controller.deleteItem(item.id);
                       if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text(err ?? 'Pos rencana dihapus.'),
+                          content: Text(err ?? 'Pos anggaran dihapus.'),
                         ),
                       );
                     },
-                  )
-                else if (_section == _PlanSection.realizations)
-                  _RealizationsSection(
+                  ),
+                ] else ...[
+                  _BudgetVsActualAnalysisSection(
                     plan: plan,
-                    onEdit: (real) => _showRealizationSheet(existing: real),
-                    onDelete: (real) async {
-                      final err = await controller.deleteRealization(real.id);
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(err ?? 'Catatan realisasi dihapus.'),
-                        ),
-                      );
-                    },
-                  )
-                else
-                  _PocketBreakdownSection(plan: plan),
+                    onOpenActualInput: () => context.push('/input'),
+                  ),
+                ],
               ],
             ],
           ),
@@ -416,8 +375,8 @@ class _MonthlyPlanScreenState extends State<MonthlyPlanScreen> {
   }
 }
 
-class _PlanSummaryCard extends StatelessWidget {
-  const _PlanSummaryCard({required this.plan});
+class _BudgetSummaryCard extends StatelessWidget {
+  const _BudgetSummaryCard({required this.plan});
 
   final MonthlyPlanDetailModel plan;
 
@@ -440,100 +399,97 @@ class _PlanSummaryCard extends StatelessWidget {
                   child: Text(
                     plan.title?.isNotEmpty == true
                         ? plan.title!
-                        : 'Ringkasan ${plan.monthLabel}',
+                        : 'Rencana ${plan.monthLabel}',
                     style: textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerHighest,
+                    color: colorScheme.secondaryContainer,
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Text('Terpisah dari dashboard',
-                      style: textTheme.labelSmall),
+                  child: Text(
+                    'Hanya Rencana',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: colorScheme.onSecondaryContainer,
+                    ),
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            _ProgressRow(
-              label: 'Pemasukan',
-              planned: s.plannedIncomeMinor,
-              actual: s.actualIncomeMinor,
-              percent: s.incomeProgressPercent,
-              currency: c,
-              color: const Color(0xFF0F766E),
-            ),
-            const SizedBox(height: 12),
-            _ProgressRow(
-              label: 'Pengeluaran',
-              planned: s.plannedExpenseMinor,
-              actual: s.actualExpenseMinor,
-              percent: s.expenseProgressPercent,
-              currency: c,
-              color: s.actualExpenseMinor > s.plannedExpenseMinor &&
-                      s.plannedExpenseMinor > 0
-                  ? colorScheme.error
-                  : const Color(0xFFEA580C),
-            ),
-            const Divider(height: 24),
             Row(
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Selisih Rencana',
-                          style: textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant)),
-                      Text(
-                        CurrencyFormatter.formatRupiah(s.plannedNetMinor,
-                            currency: c),
-                        style: textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                    ],
+                  child: _PlanStatTile(
+                    label: 'Target Pemasukan',
+                    value: CurrencyFormatter.formatRupiah(
+                      s.plannedIncomeMinor,
+                      currency: c,
+                    ),
+                    color: const Color(0xFF0F766E),
                   ),
                 ),
+                const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text('Realisasi Bersih',
-                          style: textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant)),
-                      Text(
-                        CurrencyFormatter.formatRupiah(s.actualNetMinor,
-                            currency: c),
-                        style: textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: s.actualNetMinor >= 0
-                              ? const Color(0xFF0F766E)
-                              : colorScheme.error,
-                        ),
-                      ),
-                    ],
+                  child: _PlanStatTile(
+                    label: 'Rencana Pengeluaran',
+                    value: CurrencyFormatter.formatRupiah(
+                      s.plannedExpenseMinor,
+                      currency: c,
+                    ),
+                    color: const Color(0xFFEA580C),
                   ),
                 ),
               ],
             ),
-            if (s.unplannedIncomeMinor > 0 || s.unplannedExpenseMinor > 0) ...[
-              const SizedBox(height: 10),
-              Text(
-                'Di luar rencana: '
-                'masuk ${CurrencyFormatter.formatRupiah(s.unplannedIncomeMinor, currency: c)} • '
-                'keluar ${CurrencyFormatter.formatRupiah(s.unplannedExpenseMinor, currency: c)}',
-                style: textTheme.labelSmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: colorScheme.outlineVariant),
               ),
-            ],
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Estimasi Sisa Uang',
+                      style: textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    CurrencyFormatter.formatRupiah(
+                      s.plannedNetMinor,
+                      currency: c,
+                    ),
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: s.plannedNetMinor >= 0
+                          ? const Color(0xFF0F766E)
+                          : colorScheme.error,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Angka ini tidak mengubah saldo kantong maupun laporan transaksi aktual.',
+              style: textTheme.labelSmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
       ),
@@ -541,97 +497,75 @@ class _PlanSummaryCard extends StatelessWidget {
   }
 }
 
-class _ProgressRow extends StatelessWidget {
-  const _ProgressRow({
+class _PlanStatTile extends StatelessWidget {
+  const _PlanStatTile({
     required this.label,
-    required this.planned,
-    required this.actual,
-    required this.percent,
-    required this.currency,
+    required this.value,
     required this.color,
   });
 
   final String label;
-  final int planned;
-  final int actual;
-  final double? percent;
-  final String currency;
+  final String value;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final ratio = planned > 0 ? (actual / planned).clamp(0.0, 1.0) : 0.0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                style:
-                    textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-              ),
-            ),
-            Text(
-              percent == null ? '-' : '${percent!.toStringAsFixed(0)}%',
-              style: textTheme.labelMedium?.copyWith(
-                color: color,
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: textTheme.labelSmall?.copyWith(color: color)),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w700,
+                color: color,
               ),
             ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: LinearProgressIndicator(
-            value: ratio,
-            minHeight: 8,
-            color: color,
-            backgroundColor: color.withValues(alpha: 0.14),
           ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Realisasi ${CurrencyFormatter.formatRupiah(actual, currency: currency)} '
-          'dari ${CurrencyFormatter.formatRupiah(planned, currency: currency)}',
-          style: textTheme.labelSmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-class _ItemsSection extends StatelessWidget {
-  const _ItemsSection({
+class _BudgetItemsSection extends StatelessWidget {
+  const _BudgetItemsSection({
     required this.plan,
-    required this.onAddRealization,
     required this.onEdit,
     required this.onDelete,
   });
 
   final MonthlyPlanDetailModel plan;
-  final void Function(MonthlyPlanItemModel) onAddRealization;
   final void Function(MonthlyPlanItemModel) onEdit;
   final void Function(MonthlyPlanItemModel) onDelete;
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
+
     if (plan.items.isEmpty) {
       return Card(
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Text(
-            'Belum ada pos rencana. Tekan "Tambah Pos" atau "Salin Bulan Lalu" '
-            'untuk menyusun rencana uang masuk dan keluar.',
+            'Belum ada pos anggaran. Gunakan "Input AI Budgeting" atau tekan '
+            '"Tambah Anggaran" untuk menyusun rencana bulan ini.',
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
+            style: textTheme.bodyMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
       );
@@ -645,18 +579,14 @@ class _ItemsSection extends StatelessWidget {
       children: [
         if (incomes.isNotEmpty) ...[
           Text(
-            'Rencana Pemasukan',
-            style: Theme.of(context)
-                .textTheme
-                .titleSmall
-                ?.copyWith(fontWeight: FontWeight.w700),
+            'Target Pemasukan',
+            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           for (final item in incomes)
-            _PlanItemCard(
+            _PlanOnlyItemCard(
               item: item,
               currency: plan.currency,
-              onAddRealization: () => onAddRealization(item),
               onEdit: () => onEdit(item),
               onDelete: () => onDelete(item),
             ),
@@ -664,18 +594,14 @@ class _ItemsSection extends StatelessWidget {
         ],
         if (expenses.isNotEmpty) ...[
           Text(
-            'Rencana Pengeluaran',
-            style: Theme.of(context)
-                .textTheme
-                .titleSmall
-                ?.copyWith(fontWeight: FontWeight.w700),
+            'Alokasi Pengeluaran',
+            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           for (final item in expenses)
-            _PlanItemCard(
+            _PlanOnlyItemCard(
               item: item,
               currency: plan.currency,
-              onAddRealization: () => onAddRealization(item),
               onEdit: () => onEdit(item),
               onDelete: () => onDelete(item),
             ),
@@ -685,18 +611,16 @@ class _ItemsSection extends StatelessWidget {
   }
 }
 
-class _PlanItemCard extends StatelessWidget {
-  const _PlanItemCard({
+class _PlanOnlyItemCard extends StatelessWidget {
+  const _PlanOnlyItemCard({
     required this.item,
     required this.currency,
-    required this.onAddRealization,
     required this.onEdit,
     required this.onDelete,
   });
 
   final MonthlyPlanItemModel item;
   final String currency;
-  final VoidCallback onAddRealization;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -704,15 +628,438 @@ class _PlanItemCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final colorScheme = Theme.of(context).colorScheme;
-    final baseColor = item.isIncome
-        ? const Color(0xFF0F766E)
-        : (item.isOverBudget ? colorScheme.error : const Color(0xFFEA580C));
+    final accent =
+        item.isIncome ? const Color(0xFF0F766E) : const Color(0xFFEA580C);
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: accent.withValues(alpha: 0.12),
+          child: Icon(
+            item.isIncome ? Icons.trending_up : Icons.category_outlined,
+            color: accent,
+            size: 20,
+          ),
+        ),
+        title: Text(
+          item.name,
+          style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          [
+            if (item.categoryName != null) 'Kategori: ${item.categoryName}',
+            'Kantong: ${item.accountName}',
+            if (item.notes != null && item.notes!.isNotEmpty) item.notes!,
+          ].join(' • '),
+          style: textTheme.labelSmall?.copyWith(
+            color: colorScheme.onSurfaceVariant,
+          ),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              CurrencyFormatter.formatRupiah(
+                item.plannedAmountMinor,
+                currency: currency,
+              ),
+              style: textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: accent,
+              ),
+            ),
+            PopupMenuButton<String>(
+              onSelected: (v) {
+                if (v == 'edit') onEdit();
+                if (v == 'delete') onDelete();
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'edit', child: Text('Ubah')),
+                PopupMenuItem(value: 'delete', child: Text('Hapus')),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BudgetVsActualAnalysisSection extends StatelessWidget {
+  const _BudgetVsActualAnalysisSection({
+    required this.plan,
+    required this.onOpenActualInput,
+  });
+
+  final MonthlyPlanDetailModel plan;
+  final VoidCallback onOpenActualInput;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = plan.summary;
+    final c = plan.currency;
+    final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
+    final expenses = plan.items.where((i) => !i.isIncome).toList();
+    final incomes = plan.items.where((i) => i.isIncome).toList();
+
+    final ratio = s.plannedExpenseMinor > 0
+        ? (s.actualExpenseMinor / s.plannedExpenseMinor).clamp(0.0, 1.0)
+        : 0.0;
+    final overAll =
+        s.plannedExpenseMinor > 0 && s.actualExpenseMinor > s.plannedExpenseMinor;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Ringkasan Budget vs Actual
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Analisis Budget vs Realisasi',
+                        style: textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'Data Aktual (Read-only)',
+                        style: textTheme.labelSmall,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Penggunaan Anggaran Pengeluaran',
+                      style: textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      s.expenseProgressPercent == null
+                          ? '-'
+                          : '${s.expenseProgressPercent!.toStringAsFixed(1)}%',
+                      style: textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: overAll
+                            ? colorScheme.error
+                            : const Color(0xFF0F766E),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(
+                    value: ratio,
+                    minHeight: 10,
+                    color: overAll
+                        ? colorScheme.error
+                        : const Color(0xFF0F766E),
+                    backgroundColor: (overAll
+                            ? colorScheme.error
+                            : const Color(0xFF0F766E))
+                        .withValues(alpha: 0.14),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Aktual ${CurrencyFormatter.formatRupiah(s.actualExpenseMinor, currency: c)} '
+                  'dari Budget ${CurrencyFormatter.formatRupiah(s.plannedExpenseMinor, currency: c)}',
+                  style: textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _AnalysisChip(
+                      label: 'Over Budget (${s.overBudgetCount})',
+                      value: CurrencyFormatter.formatRupiah(
+                        s.totalOverBudgetMinor,
+                        currency: c,
+                      ),
+                      color: colorScheme.error,
+                    ),
+                    _AnalysisChip(
+                      label: 'Penghematan (${s.underBudgetCount})',
+                      value: CurrencyFormatter.formatRupiah(
+                        s.totalUnderBudgetMinor,
+                        currency: c,
+                      ),
+                      color: const Color(0xFF16A34A),
+                    ),
+                    if (s.topExpenseCategoryName != null &&
+                        s.topExpenseCategoryAmountMinor > 0)
+                      _AnalysisChip(
+                        label: 'Terbesar: ${s.topExpenseCategoryName}',
+                        value: CurrencyFormatter.formatRupiah(
+                          s.topExpenseCategoryAmountMinor,
+                          currency: c,
+                        ),
+                        color: const Color(0xFF2563EB),
+                      ),
+                    if (s.dailyAverageExpenseMinor > 0)
+                      _AnalysisChip(
+                        label: 'Rata-rata / hari',
+                        value: CurrencyFormatter.formatRupiah(
+                          s.dailyAverageExpenseMinor,
+                          currency: c,
+                        ),
+                        color: const Color(0xFF7C3AED),
+                      ),
+                  ],
+                ),
+                if (s.spendingInsights.isNotEmpty) ...[
+                  const Divider(height: 22),
+                  Text(
+                    'Analisis Kebiasaan Pengeluaran',
+                    style: textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  for (final insight in s.spendingInsights)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.insights,
+                            size: 16,
+                            color: colorScheme.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(insight, style: textTheme.bodySmall),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: onOpenActualInput,
+                  icon: const Icon(Icons.add_card, size: 18),
+                  label: const Text('Catat Transaksi Aktual (Dashboard Utama)'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Perbandingan per kategori pengeluaran
+        if (expenses.isNotEmpty) ...[
+          Text(
+            'Perbandingan Pengeluaran per Kategori',
+            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          for (final item in expenses)
+            _ComparisonCard(item: item, currency: c),
+          const SizedBox(height: 12),
+        ],
+
+        // Perbandingan target pemasukan
+        if (incomes.isNotEmpty) ...[
+          Text(
+            'Target vs Realisasi Pemasukan',
+            style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          for (final item in incomes)
+            _ComparisonCard(item: item, currency: c),
+          const SizedBox(height: 12),
+        ],
+
+        // Daftar transaksi aktual terkait (read-only)
+        Text(
+          'Transaksi Aktual Bulan Ini (${plan.linkedTransactions.length})',
+          style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        if (plan.linkedTransactions.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'Belum ada transaksi aktual tersimpan pada ${plan.monthLabel}.',
+                style: textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          )
+        else
+          for (final tx in plan.linkedTransactions)
+            Card(
+              margin: const EdgeInsets.only(bottom: 6),
+              child: ListTile(
+                dense: true,
+                title: Text(
+                  tx.description?.isNotEmpty == true
+                      ? tx.description!
+                      : (tx.categoryName ?? tx.typeLabel),
+                  style: textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  '${CurrencyFormatter.formatDateShort(tx.occurredOn)} • '
+                  '${tx.accountName}'
+                  '${tx.categoryName != null ? ' • ${tx.categoryName}' : ''}'
+                  '${tx.matchedPlanItemName != null ? ' • Pos: ${tx.matchedPlanItemName}' : ' • Di luar budget'}',
+                  style: textTheme.labelSmall,
+                ),
+                trailing: Text(
+                  '${tx.isIncome ? '+' : '-'}${CurrencyFormatter.formatRupiah(tx.amountMinor, currency: c)}',
+                  style: textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: tx.isIncome
+                        ? const Color(0xFF0F766E)
+                        : colorScheme.error,
+                  ),
+                ),
+              ),
+            ),
+
+        // Data realisasi lama (kompatibilitas mundur, read-only)
+        if (plan.realizations.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: ExpansionTile(
+              title: Text(
+                'Catatan Realisasi Lama (${plan.realizations.length})',
+                style: textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              children: [
+                for (final real in plan.realizations)
+                  ListTile(
+                    dense: true,
+                    title: Text(
+                      real.description?.isNotEmpty == true
+                          ? real.description!
+                          : (real.planItemName ?? real.typeLabel),
+                    ),
+                    subtitle: Text(
+                      '${CurrencyFormatter.formatDateShort(real.occurredOn)} • ${real.accountName}',
+                    ),
+                    trailing: Text(
+                      CurrencyFormatter.formatRupiah(
+                        real.amountMinor,
+                        currency: c,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _AnalysisChip extends StatelessWidget {
+  const _AnalysisChip({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: textTheme.labelSmall?.copyWith(color: color)),
+          Text(
+            value,
+            style: textTheme.labelMedium?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ComparisonCard extends StatelessWidget {
+  const _ComparisonCard({
+    required this.item,
+    required this.currency,
+  });
+
+  final MonthlyPlanItemModel item;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
     final ratio = item.plannedAmountMinor > 0
         ? (item.actualAmountMinor / item.plannedAmountMinor).clamp(0.0, 1.0)
         : 0.0;
 
+    final (Color badgeColor, String badgeLabel) = switch (item.budgetStatus) {
+      'over_budget' => (colorScheme.error, 'Over Budget'),
+      'near_limit' => (const Color(0xFFD97706), 'Hampir Habis'),
+      'achieved' => (const Color(0xFF0F766E), 'Tercapai'),
+      'in_progress' => (const Color(0xFF2563EB), 'Proses'),
+      _ => (const Color(0xFF16A34A), 'Under Budget'),
+    };
+
+    final diff = item.remainingAmountMinor;
+    final diffText = item.isIncome
+        ? (diff <= 0
+            ? '+${CurrencyFormatter.formatRupiah(-diff, currency: currency)}'
+            : 'Kurang ${CurrencyFormatter.formatRupiah(diff, currency: currency)}')
+        : (diff >= 0
+            ? '+${CurrencyFormatter.formatRupiah(diff, currency: currency)} (hemat)'
+            : '-${CurrencyFormatter.formatRupiah(-diff, currency: currency)} (lebih)');
+
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -726,12 +1073,14 @@ class _PlanItemCard extends StatelessWidget {
                     children: [
                       Text(
                         item.name,
-                        style: textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                        style: textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                      const SizedBox(height: 2),
                       Text(
-                        'Kantong: ${item.accountName}',
+                        item.categoryName != null
+                            ? 'Kategori: ${item.categoryName}'
+                            : 'Kantong: ${item.accountName}',
                         style: textTheme.labelSmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
@@ -739,15 +1088,22 @@ class _PlanItemCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                PopupMenuButton<String>(
-                  onSelected: (v) {
-                    if (v == 'edit') onEdit();
-                    if (v == 'delete') onDelete();
-                  },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'edit', child: Text('Ubah')),
-                    PopupMenuItem(value: 'delete', child: Text('Hapus')),
-                  ],
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    badgeLabel,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: badgeColor,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -756,38 +1112,47 @@ class _PlanItemCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(5),
               child: LinearProgressIndicator(
                 value: ratio,
-                minHeight: 7,
-                color: baseColor,
-                backgroundColor: baseColor.withValues(alpha: 0.14),
+                minHeight: 8,
+                color: badgeColor,
+                backgroundColor: badgeColor.withValues(alpha: 0.14),
               ),
             ),
             const SizedBox(height: 6),
             Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Expanded(
-                  child: Text(
-                    '${CurrencyFormatter.formatRupiah(item.actualAmountMinor, currency: currency)} '
-                    '/ ${CurrencyFormatter.formatRupiah(item.plannedAmountMinor, currency: currency)}',
-                    style: textTheme.bodySmall
-                        ?.copyWith(fontWeight: FontWeight.w600),
-                  ),
+                Text(
+                  'Budget: ${CurrencyFormatter.formatRupiah(item.plannedAmountMinor, currency: currency)}',
+                  style: textTheme.bodySmall,
                 ),
-                TextButton.icon(
-                  onPressed: onAddRealization,
-                  icon: const Icon(Icons.add_circle_outline, size: 16),
-                  label: const Text('Realisasi'),
+                Text(
+                  item.progressPercent == null
+                      ? '-'
+                      : '${item.progressPercent!.toStringAsFixed(0)}%',
+                  style: textTheme.labelMedium?.copyWith(
+                    color: badgeColor,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ],
             ),
-            Text(
-              item.isIncome
-                  ? (item.isAchieved
-                      ? 'Target tercapai (+${CurrencyFormatter.formatRupiah(item.actualAmountMinor - item.plannedAmountMinor, currency: currency)})'
-                      : 'Kurang ${CurrencyFormatter.formatRupiah(item.remainingAmountMinor, currency: currency)}')
-                  : (item.isOverBudget
-                      ? 'Melebihi rencana ${CurrencyFormatter.formatRupiah(item.actualAmountMinor - item.plannedAmountMinor, currency: currency)}'
-                      : 'Sisa anggaran ${CurrencyFormatter.formatRupiah(item.remainingAmountMinor, currency: currency)}'),
-              style: textTheme.labelSmall?.copyWith(color: baseColor),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Realisasi: ${CurrencyFormatter.formatRupiah(item.actualAmountMinor, currency: currency)}',
+                  style: textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  'Selisih: $diffText',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: badgeColor,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -796,28 +1161,30 @@ class _PlanItemCard extends StatelessWidget {
   }
 }
 
-class _RealizationsSection extends StatelessWidget {
-  const _RealizationsSection({
-    required this.plan,
-    required this.onEdit,
-    required this.onDelete,
+class _HistorySection extends StatelessWidget {
+  const _HistorySection({
+    required this.history,
+    required this.selectedYear,
+    required this.selectedMonth,
+    required this.onSelect,
   });
 
-  final MonthlyPlanDetailModel plan;
-  final void Function(MonthlyPlanRealizationModel) onEdit;
-  final void Function(MonthlyPlanRealizationModel) onDelete;
+  final List<MonthlyPlanOverviewModel> history;
+  final int selectedYear;
+  final int selectedMonth;
+  final void Function(int year, int month) onSelect;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final colorScheme = Theme.of(context).colorScheme;
 
-    if (plan.realizations.isEmpty) {
+    if (history.isEmpty) {
       return Card(
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(24),
           child: Text(
-            'Belum ada realisasi uang masuk atau keluar di bulan ini.',
+            'Belum ada histori budgeting bulanan.',
             textAlign: TextAlign.center,
             style: textTheme.bodyMedium?.copyWith(
               color: colorScheme.onSurfaceVariant,
@@ -829,62 +1196,34 @@ class _RealizationsSection extends StatelessWidget {
 
     return Column(
       children: [
-        for (final real in plan.realizations)
+        for (final h in history)
           Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
+              selected: h.year == selectedYear && h.month == selectedMonth,
               leading: CircleAvatar(
-                backgroundColor: real.isIncome
-                    ? const Color(0xFF0F766E).withValues(alpha: 0.14)
-                    : colorScheme.error.withValues(alpha: 0.12),
+                backgroundColor: colorScheme.primaryContainer,
                 child: Icon(
-                  real.isIncome ? Icons.arrow_downward : Icons.arrow_upward,
-                  color: real.isIncome
-                      ? const Color(0xFF0F766E)
-                      : colorScheme.error,
-                  size: 18,
+                  Icons.calendar_month,
+                  color: colorScheme.onPrimaryContainer,
+                  size: 20,
                 ),
               ),
               title: Text(
-                real.description?.isNotEmpty == true
-                    ? real.description!
-                    : (real.planItemName ?? real.typeLabel),
-                style: textTheme.bodyMedium
-                    ?.copyWith(fontWeight: FontWeight.w600),
+                h.monthLabel,
+                style: textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               subtitle: Text(
-                '${CurrencyFormatter.formatDateShort(real.occurredOn)} • '
-                '${real.accountName}'
-                '${real.planItemName == null ? ' • Di luar rencana' : ' • ${real.planItemName}'}',
+                'Target masuk: ${CurrencyFormatter.formatRupiah(h.summary.plannedIncomeMinor, currency: h.currency)} • '
+                'Rencana keluar: ${CurrencyFormatter.formatRupiah(h.summary.plannedExpenseMinor, currency: h.currency)}\n'
+                'Estimasi sisa: ${CurrencyFormatter.formatRupiah(h.summary.plannedNetMinor, currency: h.currency)}',
                 style: textTheme.labelSmall,
               ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    CurrencyFormatter.formatRupiah(
-                      real.isIncome ? real.amountMinor : -real.amountMinor,
-                      currency: plan.currency,
-                    ),
-                    style: textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: real.isIncome
-                          ? const Color(0xFF0F766E)
-                          : colorScheme.error,
-                    ),
-                  ),
-                  PopupMenuButton<String>(
-                    onSelected: (v) {
-                      if (v == 'edit') onEdit(real);
-                      if (v == 'delete') onDelete(real);
-                    },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'edit', child: Text('Ubah')),
-                      PopupMenuItem(value: 'delete', child: Text('Hapus')),
-                    ],
-                  ),
-                ],
-              ),
+              isThreeLine: true,
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => onSelect(h.year, h.month),
             ),
           ),
       ],
@@ -892,91 +1231,346 @@ class _RealizationsSection extends StatelessWidget {
   }
 }
 
-class _PocketBreakdownSection extends StatelessWidget {
-  const _PocketBreakdownSection({required this.plan});
+class _DraftBudgetRow {
+  _DraftBudgetRow({
+    required this.selected,
+    required this.type,
+    required this.name,
+    required this.amountText,
+    required this.accountId,
+    this.categoryId,
+    this.reason,
+  });
 
-  final MonthlyPlanDetailModel plan;
+  bool selected;
+  String type;
+  String name;
+  String amountText;
+  String accountId;
+  String? categoryId;
+  String? reason;
+}
+
+class _AIBudgetInputSheet extends StatefulWidget {
+  const _AIBudgetInputSheet({required this.controller});
+
+  final MonthlyPlanController controller;
+
+  @override
+  State<_AIBudgetInputSheet> createState() => _AIBudgetInputSheetState();
+}
+
+class _AIBudgetInputSheetState extends State<_AIBudgetInputSheet> {
+  final _textController = TextEditingController();
+  bool _parsing = false;
+  bool _saving = false;
+  String? _error;
+  String? _message;
+  List<String> _warnings = const [];
+  List<_DraftBudgetRow> _rows = [];
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _analyze() async {
+    final text = _textController.text.trim();
+    if (text.isEmpty) {
+      setState(() => _error = 'Tuliskan rencana anggaran terlebih dahulu.');
+      return;
+    }
+    setState(() {
+      _parsing = true;
+      _error = null;
+      _message = null;
+    });
+    final (result, err) = await widget.controller.parseBudgetWithAI(text);
+    if (!mounted) return;
+    if (err != null || result == null) {
+      setState(() {
+        _parsing = false;
+        _error = err ?? 'Gagal menganalisis teks budget.';
+      });
+      return;
+    }
+    final defaultAccId = widget.controller.accounts.first.id;
+    setState(() {
+      _parsing = false;
+      _message = result.message;
+      _warnings = result.warnings;
+      _rows = [
+        for (final item in result.items)
+          _DraftBudgetRow(
+            selected: true,
+            type: item.type == 'income' ? 'income' : 'expense',
+            name: item.name,
+            amountText: item.plannedAmountMinor?.toString() ?? '',
+            accountId: item.accountId ?? defaultAccId,
+            categoryId: item.categoryId,
+            reason: item.reason,
+          ),
+      ];
+    });
+  }
+
+  Future<void> _confirmSave() async {
+    final chosen = _rows.where((r) => r.selected).toList();
+    if (chosen.isEmpty) {
+      setState(() => _error = 'Pilih minimal satu pos anggaran untuk disimpan.');
+      return;
+    }
+    final payload = <Map<String, dynamic>>[];
+    for (final row in chosen) {
+      final cleanName = row.name.trim();
+      final digits = row.amountText.replaceAll(RegExp(r'[^0-9]'), '');
+      final amount = int.tryParse(digits);
+      if (cleanName.isEmpty || amount == null || amount <= 0) {
+        setState(() => _error =
+            'Pastikan nama dan nominal (> 0) semua pos terpilih sudah terisi.');
+        return;
+      }
+      payload.add({
+        'account_id': row.accountId,
+        if (row.categoryId != null && row.categoryId!.isNotEmpty)
+          'category_id': row.categoryId,
+        'type': row.type,
+        'name': cleanName,
+        'planned_amount_minor': amount,
+      });
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final err = await widget.controller.saveBudgetBatch(payload);
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _saving = false;
+        _error = err;
+      });
+      return;
+    }
+    Navigator.of(context).pop(true);
+  }
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final colorScheme = Theme.of(context).colorScheme;
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
-    if (plan.pocketBreakdown.isEmpty) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Text(
-            'Belum ada kantong yang dipakai pada rencana bulan ini.',
-            textAlign: TextAlign.center,
-            style: textTheme.bodyMedium?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Column(
-      children: [
-        for (final pocket in plan.pocketBreakdown)
-          Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        resolvePocketIcon(pocket.accountIcon),
-                        color: parsePocketColor(
-                            pocket.accountColor, colorScheme.primary),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          pocket.accountName,
-                          style: textTheme.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      Text(
-                        pocket.accountTypeLabel,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'Masuk: ${CurrencyFormatter.formatRupiah(pocket.actualIncomeMinor, currency: plan.currency)} '
-                    '/ ${CurrencyFormatter.formatRupiah(pocket.plannedIncomeMinor, currency: plan.currency)}',
-                    style: textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Keluar: ${CurrencyFormatter.formatRupiah(pocket.actualExpenseMinor, currency: plan.currency)} '
-                    '/ ${CurrencyFormatter.formatRupiah(pocket.plannedExpenseMinor, currency: plan.currency)}',
-                    style: textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Sisa anggaran keluar: ${CurrencyFormatter.formatRupiah(pocket.expenseRemainingMinor, currency: plan.currency)}',
-                    style: textTheme.labelSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: pocket.expenseRemainingMinor >= 0
-                          ? const Color(0xFF0F766E)
-                          : colorScheme.error,
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.auto_awesome, color: colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Input AI Budgeting',
+                    style: textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ],
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            Text(
+              'Hanya disimpan sebagai RENCANA anggaran setelah Anda memeriksa dan menekan Konfirmasi.',
+              style: textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
               ),
             ),
-          ),
-      ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _textController,
+              maxLines: 3,
+              minLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Tulis rencana bulanan',
+                hintText:
+                    'Contoh: Makan 3 juta, bayar hutang 2 juta, jalan-jalan 1 juta, transportasi 500 ribu dan pemasukan 10 juta',
+              ),
+            ),
+            const SizedBox(height: 10),
+            FilledButton.tonalIcon(
+              onPressed: _parsing || _saving ? null : _analyze,
+              icon: _parsing
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.auto_awesome, size: 18),
+              label: Text(_parsing ? 'Menganalisis...' : 'Analisis Rencana'),
+            ),
+            if (_message != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _message!,
+                style: textTheme.bodySmall?.copyWith(
+                  color: colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+            for (final w in _warnings) ...[
+              const SizedBox(height: 4),
+              Text(
+                w,
+                style: textTheme.labelSmall?.copyWith(color: colorScheme.error),
+              ),
+            ],
+            if (_rows.isNotEmpty) ...[
+              const Divider(height: 22),
+              Text(
+                'Periksa & Konfirmasi (${_rows.where((r) => r.selected).length} dipilih)',
+                style: textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              for (var i = 0; i < _rows.length; i++)
+                _buildReviewRow(i, _rows[i]),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: _saving ? null : _confirmSave,
+                child: Text(
+                  _saving
+                      ? 'Menyimpan...'
+                      : 'Konfirmasi & Simpan ke Budgeting',
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                style: TextStyle(color: colorScheme.error),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReviewRow(int index, _DraftBudgetRow row) {
+    final matchingCats = widget.controller.categories
+        .where((c) => c.kind == row.type && !c.isArchived)
+        .toList();
+    final validCat =
+        matchingCats.any((c) => c.id == row.categoryId) ? row.categoryId : null;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Checkbox(
+                  value: row.selected,
+                  onChanged: (v) =>
+                      setState(() => row.selected = v ?? false),
+                ),
+                Expanded(
+                  child: TextFormField(
+                    initialValue: row.name,
+                    decoration: const InputDecoration(
+                      labelText: 'Pos',
+                      isDense: true,
+                    ),
+                    onChanged: (v) => row.name = v,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                DropdownButton<String>(
+                  value: row.type,
+                  items: const [
+                    DropdownMenuItem(value: 'expense', child: Text('Keluar')),
+                    DropdownMenuItem(value: 'income', child: Text('Masuk')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() {
+                        row.type = v;
+                        row.categoryId = null;
+                      });
+                    }
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    initialValue: row.amountText,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Nominal (Rp)',
+                      isDense: true,
+                    ),
+                    onChanged: (v) => row.amountText = v,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: DropdownButtonFormField<String?>(
+                    key: ValueKey('ai-cat-$index-${row.type}-$validCat'),
+                    initialValue: validCat,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Kategori',
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Pilih kategori'),
+                      ),
+                      for (final cat in matchingCats)
+                        DropdownMenuItem<String?>(
+                          value: cat.id,
+                          child: Text(cat.name, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => row.categoryId = v),
+                  ),
+                ),
+              ],
+            ),
+            if (row.reason != null && row.reason!.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  row.reason!,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: const Color(0xFFD97706),
+                      ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -984,14 +1578,17 @@ class _PocketBreakdownSection extends StatelessWidget {
 class _PlanItemSheet extends StatefulWidget {
   const _PlanItemSheet({
     required this.accounts,
+    required this.categories,
     required this.onSave,
     this.existing,
   });
 
   final List<AccountModel> accounts;
+  final List<CategoryModel> categories;
   final MonthlyPlanItemModel? existing;
   final Future<String?> Function({
     required String accountId,
+    String? categoryId,
     required String type,
     required String name,
     required int plannedAmountMinor,
@@ -1007,6 +1604,7 @@ class _PlanItemSheetState extends State<_PlanItemSheet> {
   late final TextEditingController _amountController;
   late final TextEditingController _notesController;
   late String _accountId;
+  String? _categoryId;
   late String _type;
   bool _saving = false;
   String? _formError;
@@ -1021,6 +1619,7 @@ class _PlanItemSheetState extends State<_PlanItemSheet> {
     );
     _notesController = TextEditingController(text: e?.notes ?? '');
     _accountId = e?.accountId ?? widget.accounts.first.id;
+    _categoryId = e?.categoryId;
     _type = e?.type ?? 'expense';
   }
 
@@ -1032,6 +1631,9 @@ class _PlanItemSheetState extends State<_PlanItemSheet> {
     super.dispose();
   }
 
+  List<CategoryModel> get _matchingCategories =>
+      widget.categories.where((c) => c.kind == _type && !c.isArchived).toList();
+
   Future<void> _submit() async {
     final name = _nameController.text.trim();
     final cleaned = _amountController.text
@@ -1041,11 +1643,11 @@ class _PlanItemSheetState extends State<_PlanItemSheet> {
     final amount = int.tryParse(cleaned);
 
     if (name.isEmpty) {
-      setState(() => _formError = 'Nama pos rencana wajib diisi.');
+      setState(() => _formError = 'Nama pos anggaran wajib diisi.');
       return;
     }
     if (amount == null || amount <= 0) {
-      setState(() => _formError = 'Nominal rencana harus lebih dari nol.');
+      setState(() => _formError = 'Nominal anggaran harus lebih dari nol.');
       return;
     }
 
@@ -1055,6 +1657,7 @@ class _PlanItemSheetState extends State<_PlanItemSheet> {
     });
     final err = await widget.onSave(
       accountId: _accountId,
+      categoryId: _categoryId,
       type: _type,
       name: name,
       plannedAmountMinor: amount,
@@ -1074,6 +1677,10 @@ class _PlanItemSheetState extends State<_PlanItemSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final matchingCats = _matchingCategories;
+    final validCat =
+        matchingCats.any((c) => c.id == _categoryId) ? _categoryId : null;
+
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
       child: SingleChildScrollView(
@@ -1083,8 +1690,8 @@ class _PlanItemSheetState extends State<_PlanItemSheet> {
           children: [
             Text(
               widget.existing == null
-                  ? 'Tambah Pos Rencana'
-                  : 'Ubah Pos Rencana',
+                  ? 'Tambah Pos Anggaran'
+                  : 'Ubah Pos Anggaran',
               style: Theme.of(context)
                   .textTheme
                   .titleLarge
@@ -1093,20 +1700,47 @@ class _PlanItemSheetState extends State<_PlanItemSheet> {
             const SizedBox(height: 14),
             SegmentedButton<String>(
               segments: const [
-                ButtonSegment(value: 'income', label: Text('Pemasukan')),
                 ButtonSegment(value: 'expense', label: Text('Pengeluaran')),
+                ButtonSegment(value: 'income', label: Text('Target Pemasukan')),
               ],
               selected: {_type},
-              onSelectionChanged: (s) => setState(() => _type = s.first),
+              onSelectionChanged: (s) {
+                setState(() {
+                  _type = s.first;
+                  if (!_matchingCategories.any((c) => c.id == _categoryId)) {
+                    _categoryId = null;
+                  }
+                });
+              },
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _nameController,
               decoration: const InputDecoration(
                 labelText: 'Nama pos',
-                hintText: 'Contoh: Gaji, Belanja Dapur, Cicilan',
+                hintText: 'Contoh: Makan, Bayar Hutang, Transportasi, Gaji',
               ),
               textCapitalization: TextCapitalization.sentences,
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String?>(
+              key: ValueKey('item-cat-$_type-$validCat'),
+              initialValue: validCat,
+              decoration: const InputDecoration(
+                labelText: 'Kategori (agar otomatis terhubung ke transaksi aktual)',
+              ),
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Pilih kategori'),
+                ),
+                for (final cat in matchingCats)
+                  DropdownMenuItem<String?>(
+                    value: cat.id,
+                    child: Text(cat.name),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _categoryId = v),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -1145,237 +1779,7 @@ class _PlanItemSheetState extends State<_PlanItemSheet> {
             const SizedBox(height: 18),
             ElevatedButton(
               onPressed: _saving ? null : _submit,
-              child: Text(_saving ? 'Menyimpan...' : 'Simpan Pos'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RealizationSheet extends StatefulWidget {
-  const _RealizationSheet({
-    required this.accounts,
-    required this.items,
-    required this.defaultDate,
-    required this.onSave,
-    this.presetItem,
-    this.existing,
-  });
-
-  final List<AccountModel> accounts;
-  final List<MonthlyPlanItemModel> items;
-  final MonthlyPlanItemModel? presetItem;
-  final MonthlyPlanRealizationModel? existing;
-  final DateTime defaultDate;
-  final Future<String?> Function({
-    required int amountMinor,
-    String? planItemId,
-    String? accountId,
-    String? type,
-    DateTime? occurredOn,
-    String? description,
-  }) onSave;
-
-  @override
-  State<_RealizationSheet> createState() => _RealizationSheetState();
-}
-
-class _RealizationSheetState extends State<_RealizationSheet> {
-  late final TextEditingController _amountController;
-  late final TextEditingController _descController;
-  String? _planItemId;
-  late String _accountId;
-  late String _type;
-  late DateTime _occurredOn;
-  bool _saving = false;
-  String? _formError;
-
-  @override
-  void initState() {
-    super.initState();
-    final e = widget.existing;
-    final p = widget.presetItem;
-    _planItemId = e?.planItemId ?? p?.id;
-    _accountId = e?.accountId ?? p?.accountId ?? widget.accounts.first.id;
-    _type = e?.type ?? p?.type ?? 'expense';
-    _occurredOn = e?.occurredOn ?? widget.defaultDate;
-    _amountController = TextEditingController(
-      text: e != null ? e.amountMinor.toString() : '',
-    );
-    _descController = TextEditingController(text: e?.description ?? '');
-  }
-
-  @override
-  void dispose() {
-    _amountController.dispose();
-    _descController.dispose();
-    super.dispose();
-  }
-
-  void _onPlanItemChanged(String? newId) {
-    setState(() {
-      _planItemId = newId;
-      if (newId != null) {
-        final match = widget.items.where((i) => i.id == newId).firstOrNull;
-        if (match != null) {
-          _type = match.type;
-          _accountId = match.accountId;
-        }
-      }
-    });
-  }
-
-  Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _occurredOn,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-    );
-    if (picked != null) {
-      setState(() => _occurredOn = picked);
-    }
-  }
-
-  Future<void> _submit() async {
-    final cleaned = _amountController.text
-        .replaceAll('.', '')
-        .replaceAll(',', '')
-        .trim();
-    final amount = int.tryParse(cleaned);
-    if (amount == null || amount <= 0) {
-      setState(() => _formError = 'Nominal realisasi harus lebih dari nol.');
-      return;
-    }
-
-    setState(() {
-      _saving = true;
-      _formError = null;
-    });
-    final err = await widget.onSave(
-      amountMinor: amount,
-      planItemId: _planItemId,
-      accountId: _accountId,
-      type: _type,
-      occurredOn: _occurredOn,
-      description: _descController.text.trim(),
-    );
-    if (!mounted) return;
-    if (err != null) {
-      setState(() {
-        _saving = false;
-        _formError = err;
-      });
-      return;
-    }
-    Navigator.of(context).pop(true);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    final linked = _planItemId != null;
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              widget.existing == null
-                  ? 'Catat Realisasi'
-                  : 'Ubah Realisasi',
-              style: Theme.of(context)
-                  .textTheme
-                  .titleLarge
-                  ?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String?>(
-              initialValue: _planItemId,
-              decoration: const InputDecoration(
-                labelText: 'Pos rencana (opsional)',
-              ),
-              items: [
-                const DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text('Di luar rencana'),
-                ),
-                for (final item in widget.items)
-                  DropdownMenuItem<String?>(
-                    value: item.id,
-                    child: Text('${item.name} (${item.typeLabel})'),
-                  ),
-              ],
-              onChanged: _onPlanItemChanged,
-            ),
-            const SizedBox(height: 12),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'income', label: Text('Uang Masuk')),
-                ButtonSegment(value: 'expense', label: Text('Uang Keluar')),
-              ],
-              selected: {_type},
-              onSelectionChanged: linked
-                  ? null
-                  : (s) => setState(() => _type = s.first),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _amountController,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Nominal realisasi (Rp)',
-              ),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              key: ValueKey('realization-account-$_accountId'),
-              initialValue: _accountId,
-              decoration: const InputDecoration(labelText: 'Kantong / Akun'),
-              items: [
-                for (final acc in widget.accounts)
-                  DropdownMenuItem(value: acc.id, child: Text(acc.name)),
-              ],
-              onChanged: (v) {
-                if (v != null) setState(() => _accountId = v);
-              },
-            ),
-            const SizedBox(height: 12),
-            InkWell(
-              onTap: _pickDate,
-              borderRadius: BorderRadius.circular(12),
-              child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'Tanggal',
-                  suffixIcon: Icon(Icons.calendar_today, size: 18),
-                ),
-                child: Text(CurrencyFormatter.formatDateShort(_occurredOn)),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _descController,
-              decoration: const InputDecoration(
-                labelText: 'Keterangan (opsional)',
-                hintText: 'Contoh: Belanja di pasar',
-              ),
-            ),
-            if (_formError != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                _formError!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ],
-            const SizedBox(height: 18),
-            ElevatedButton(
-              onPressed: _saving ? null : _submit,
-              child: Text(_saving ? 'Menyimpan...' : 'Simpan Realisasi'),
+              child: Text(_saving ? 'Menyimpan...' : 'Simpan Anggaran'),
             ),
           ],
         ),
@@ -1433,7 +1837,7 @@ class _CreatePlanDialogState extends State<_CreatePlanDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('Buat Rencana ${widget.monthLabel}'),
+      title: Text('Buat Budgeting ${widget.monthLabel}'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1442,7 +1846,7 @@ class _CreatePlanDialogState extends State<_CreatePlanDialog> {
             enabled: !_saving,
             decoration: const InputDecoration(
               labelText: 'Judul (opsional)',
-              hintText: 'Contoh: Anggaran Awal Tahun',
+              hintText: 'Contoh: Anggaran Januari',
             ),
           ),
           const SizedBox(height: 12),

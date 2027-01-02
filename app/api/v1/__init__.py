@@ -21,6 +21,7 @@ from app.api.v1 import (
     health,
     plans,
     transactions,
+    transfers,
 )
 
 api_router = APIRouter()
@@ -30,6 +31,7 @@ api_router.include_router(account.router)
 api_router.include_router(accounts.router)
 api_router.include_router(categories.router)
 api_router.include_router(transactions.router)
+api_router.include_router(transfers.router)
 api_router.include_router(dashboard.router)
 api_router.include_router(analysis.router)
 api_router.include_router(forecast.router)

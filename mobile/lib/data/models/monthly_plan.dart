@@ -14,6 +14,17 @@ class PlanSummaryModel {
     required this.unplannedExpenseMinor,
     required this.itemCount,
     required this.realizationCount,
+    this.overBudgetCount = 0,
+    this.totalOverBudgetMinor = 0,
+    this.underBudgetCount = 0,
+    this.totalUnderBudgetMinor = 0,
+    this.topExpenseCategoryName,
+    this.topExpenseCategoryAmountMinor = 0,
+    this.dailyAverageExpenseMinor = 0,
+    this.expenseToIncomePercent,
+    this.spendingInsights = const [],
+    this.linkedTransactionCount = 0,
+    this.linkedTransactionAmountMinor = 0,
     this.incomeProgressPercent,
     this.expenseProgressPercent,
   });
@@ -33,10 +44,23 @@ class PlanSummaryModel {
   final int unplannedExpenseMinor;
   final int itemCount;
   final int realizationCount;
+  final int overBudgetCount;
+  final int totalOverBudgetMinor;
+  final int underBudgetCount;
+  final int totalUnderBudgetMinor;
+  final String? topExpenseCategoryName;
+  final int topExpenseCategoryAmountMinor;
+  final int dailyAverageExpenseMinor;
+  final double? expenseToIncomePercent;
+  final List<String> spendingInsights;
+  final int linkedTransactionCount;
+  final int linkedTransactionAmountMinor;
 
   factory PlanSummaryModel.fromJson(Map<String, dynamic> json) {
     final incPct = json['income_progress_percent'];
     final expPct = json['expense_progress_percent'];
+    final etiPct = json['expense_to_income_percent'];
+    final rawInsights = json['spending_insights'];
     return PlanSummaryModel(
       plannedIncomeMinor: (json['planned_income_minor'] as int?) ?? 0,
       actualIncomeMinor: (json['actual_income_minor'] as int?) ?? 0,
@@ -53,6 +77,22 @@ class PlanSummaryModel {
       unplannedExpenseMinor: (json['unplanned_expense_minor'] as int?) ?? 0,
       itemCount: (json['item_count'] as int?) ?? 0,
       realizationCount: (json['realization_count'] as int?) ?? 0,
+      overBudgetCount: (json['over_budget_count'] as int?) ?? 0,
+      totalOverBudgetMinor: (json['total_over_budget_minor'] as int?) ?? 0,
+      underBudgetCount: (json['under_budget_count'] as int?) ?? 0,
+      totalUnderBudgetMinor: (json['total_under_budget_minor'] as int?) ?? 0,
+      topExpenseCategoryName: json['top_expense_category_name'] as String?,
+      topExpenseCategoryAmountMinor:
+          (json['top_expense_category_amount_minor'] as int?) ?? 0,
+      dailyAverageExpenseMinor:
+          (json['daily_average_expense_minor'] as int?) ?? 0,
+      expenseToIncomePercent: etiPct is num ? etiPct.toDouble() : null,
+      spendingInsights: rawInsights is List
+          ? rawInsights.whereType<String>().toList()
+          : const [],
+      linkedTransactionCount: (json['linked_transaction_count'] as int?) ?? 0,
+      linkedTransactionAmountMinor:
+          (json['linked_transaction_amount_minor'] as int?) ?? 0,
     );
   }
 }
@@ -74,6 +114,11 @@ class MonthlyPlanItemModel {
     required this.isOverBudget,
     required this.isAchieved,
     required this.sortOrder,
+    this.overBudgetAmountMinor = 0,
+    this.budgetStatus = 'safe',
+    this.statusLabel = 'Aman',
+    this.linkedTransactionCount = 0,
+    this.linkedTransactionAmountMinor = 0,
     this.accountColor,
     this.categoryId,
     this.categoryName,
@@ -95,8 +140,13 @@ class MonthlyPlanItemModel {
   final int plannedAmountMinor;
   final int actualAmountMinor;
   final int remainingAmountMinor;
+  final int overBudgetAmountMinor;
+  final String budgetStatus;
+  final String statusLabel;
   final double? progressPercent;
   final int realizationCount;
+  final int linkedTransactionCount;
+  final int linkedTransactionAmountMinor;
   final bool isOverBudget;
   final bool isAchieved;
   final String? notes;
@@ -121,8 +171,14 @@ class MonthlyPlanItemModel {
       plannedAmountMinor: (json['planned_amount_minor'] as int?) ?? 0,
       actualAmountMinor: (json['actual_amount_minor'] as int?) ?? 0,
       remainingAmountMinor: (json['remaining_amount_minor'] as int?) ?? 0,
+      overBudgetAmountMinor: (json['over_budget_amount_minor'] as int?) ?? 0,
+      budgetStatus: (json['budget_status'] as String?) ?? 'safe',
+      statusLabel: (json['status_label'] as String?) ?? 'Aman',
       progressPercent: pct is num ? pct.toDouble() : null,
       realizationCount: (json['realization_count'] as int?) ?? 0,
+      linkedTransactionCount: (json['linked_transaction_count'] as int?) ?? 0,
+      linkedTransactionAmountMinor:
+          (json['linked_transaction_amount_minor'] as int?) ?? 0,
       isOverBudget: (json['is_over_budget'] as bool?) ?? false,
       isAchieved: (json['is_achieved'] as bool?) ?? false,
       notes: json['notes'] as String?,
@@ -268,6 +324,55 @@ class MonthlyPlanOverviewModel {
   }
 }
 
+class BudgetLinkedTransactionModel {
+  const BudgetLinkedTransactionModel({
+    required this.id,
+    required this.type,
+    required this.typeLabel,
+    required this.amountMinor,
+    required this.occurredOn,
+    required this.accountId,
+    required this.accountName,
+    this.description,
+    this.categoryId,
+    this.categoryName,
+    this.matchedPlanItemId,
+    this.matchedPlanItemName,
+  });
+
+  final String id;
+  final String type;
+  final String typeLabel;
+  final int amountMinor;
+  final DateTime occurredOn;
+  final String? description;
+  final String? categoryId;
+  final String? categoryName;
+  final String accountId;
+  final String accountName;
+  final String? matchedPlanItemId;
+  final String? matchedPlanItemName;
+
+  bool get isIncome => type == 'income';
+
+  factory BudgetLinkedTransactionModel.fromJson(Map<String, dynamic> json) {
+    return BudgetLinkedTransactionModel(
+      id: json['id'] as String,
+      type: (json['type'] as String?) ?? 'expense',
+      typeLabel: (json['type_label'] as String?) ?? 'Pengeluaran',
+      amountMinor: (json['amount_minor'] as int?) ?? 0,
+      occurredOn: DateTime.parse(json['occurred_on'] as String),
+      description: json['description'] as String?,
+      categoryId: json['category_id'] as String?,
+      categoryName: json['category_name'] as String?,
+      accountId: (json['account_id'] as String?) ?? '',
+      accountName: (json['account_name'] as String?) ?? '-',
+      matchedPlanItemId: json['matched_plan_item_id'] as String?,
+      matchedPlanItemName: json['matched_plan_item_name'] as String?,
+    );
+  }
+}
+
 class MonthlyPlanDetailModel {
   const MonthlyPlanDetailModel({
     required this.id,
@@ -279,6 +384,7 @@ class MonthlyPlanDetailModel {
     required this.items,
     required this.pocketBreakdown,
     required this.realizations,
+    this.linkedTransactions = const [],
     this.title,
     this.notes,
   });
@@ -294,11 +400,13 @@ class MonthlyPlanDetailModel {
   final List<MonthlyPlanItemModel> items;
   final List<PocketPlanBreakdownModel> pocketBreakdown;
   final List<MonthlyPlanRealizationModel> realizations;
+  final List<BudgetLinkedTransactionModel> linkedTransactions;
 
   factory MonthlyPlanDetailModel.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'];
     final rawPockets = json['pocket_breakdown'];
     final rawReals = json['realizations'];
+    final rawLinked = json['linked_transactions'];
 
     return MonthlyPlanDetailModel(
       id: json['id'] as String,
@@ -330,6 +438,12 @@ class MonthlyPlanDetailModel {
               .map(MonthlyPlanRealizationModel.fromJson)
               .toList()
           : const [],
+      linkedTransactions: rawLinked is List
+          ? rawLinked
+              .whereType<Map<String, dynamic>>()
+              .map(BudgetLinkedTransactionModel.fromJson)
+              .toList()
+          : const [],
     );
   }
 }
@@ -349,6 +463,87 @@ class CopyItemsResult {
       plan: MonthlyPlanDetailModel.fromJson(
         json['plan'] as Map<String, dynamic>,
       ),
+    );
+  }
+}
+
+class ParsedBudgetItemModel {
+  const ParsedBudgetItemModel({
+    required this.type,
+    required this.typeLabel,
+    required this.name,
+    this.plannedAmountMinor,
+    this.amountText,
+    this.categoryId,
+    this.categoryName,
+    this.accountId,
+    this.accountName,
+    this.notes,
+    this.needsReview = false,
+    this.reason,
+  });
+
+  final String type;
+  final String typeLabel;
+  final String name;
+  final int? plannedAmountMinor;
+  final String? amountText;
+  final String? categoryId;
+  final String? categoryName;
+  final String? accountId;
+  final String? accountName;
+  final String? notes;
+  final bool needsReview;
+  final String? reason;
+
+  bool get isIncome => type == 'income';
+
+  factory ParsedBudgetItemModel.fromJson(Map<String, dynamic> json) {
+    return ParsedBudgetItemModel(
+      type: (json['type'] as String?) ?? 'expense',
+      typeLabel: (json['type_label'] as String?) ?? 'Pengeluaran',
+      name: (json['name'] as String?) ?? 'Pos Budget',
+      plannedAmountMinor: json['planned_amount_minor'] as int?,
+      amountText: json['amount_text'] as String?,
+      categoryId: json['category_id'] as String?,
+      categoryName: json['category_name'] as String?,
+      accountId: json['account_id'] as String?,
+      accountName: json['account_name'] as String?,
+      notes: json['notes'] as String?,
+      needsReview: (json['needs_review'] as bool?) ?? false,
+      reason: json['reason'] as String?,
+    );
+  }
+}
+
+class PlanParseAIResult {
+  const PlanParseAIResult({
+    required this.status,
+    required this.message,
+    required this.items,
+    required this.warnings,
+  });
+
+  final String status;
+  final String message;
+  final List<ParsedBudgetItemModel> items;
+  final List<String> warnings;
+
+  factory PlanParseAIResult.fromJson(Map<String, dynamic> json) {
+    final rawItems = json['items'];
+    final rawWarnings = json['warnings'];
+    return PlanParseAIResult(
+      status: (json['status'] as String?) ?? 'needs_review',
+      message: (json['message'] as String?) ?? '',
+      items: rawItems is List
+          ? rawItems
+              .whereType<Map<String, dynamic>>()
+              .map(ParsedBudgetItemModel.fromJson)
+              .toList()
+          : const [],
+      warnings: rawWarnings is List
+          ? rawWarnings.whereType<String>().toList()
+          : const [],
     );
   }
 }

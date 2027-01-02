@@ -73,7 +73,7 @@ class HomeScreen extends StatelessWidget {
             FilledButton.icon(
               onPressed: () => context.push('/input'),
               icon: const Icon(Icons.add),
-              label: const Text('Catat Transaksi'),
+              label: const Text('Catat Transaksi / Realisasi (AI)'),
             ),
             const SizedBox(height: 10),
             OutlinedButton.icon(
@@ -89,12 +89,12 @@ class HomeScreen extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: () => context.push('/pockets'),
                   icon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
-                  label: const Text('Kantong'),
+                  label: const Text('Kantong & Tarik Tunai'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => context.push('/plans'),
                   icon: const Icon(Icons.event_note_outlined, size: 18),
-                  label: const Text('Rencana & Realisasi'),
+                  label: const Text('Budgeting Bulanan'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => context.push('/transactions'),

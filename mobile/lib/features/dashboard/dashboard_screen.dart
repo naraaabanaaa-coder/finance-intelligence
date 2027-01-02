@@ -117,6 +117,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
               else if (summary != null) ...[
                 _SummaryCard(summary: summary),
                 const SizedBox(height: 12),
+                if (summary.pocketSummary != null) ...[
+                  _PocketSummaryCard(pocketSummary: summary.pocketSummary!, currency: summary.currency),
+                  const SizedBox(height: 12),
+                ],
                 _ComparisonCard(
                   summary: summary,
                   unavailableMessage: controller.comparisonMessage,
@@ -534,6 +538,106 @@ class _NarrativeCard extends StatelessWidget {
   }
 }
 
+class _PocketSummaryCard extends StatelessWidget {
+  const _PocketSummaryCard({
+    required this.pocketSummary,
+    required this.currency,
+  });
+
+  final PocketSummaryModel pocketSummary;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.account_balance_wallet_outlined,
+                  size: 18,
+                  color: colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Saldo Kantong',
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => context.push('/pockets'),
+                  child: const Text('Tarik Tunai / Kelola'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: _MetricBox(
+                    label: 'Kantong Utama',
+                    value: CurrencyFormatter.formatRupiah(
+                      pocketSummary.mainPocketBalanceMinor,
+                      currency: currency,
+                    ),
+                    color: const Color(0xFF2563EB),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _MetricBox(
+                    label: 'Kantong Cash',
+                    value: CurrencyFormatter.formatRupiah(
+                      pocketSummary.cashPocketBalanceMinor,
+                      currency: currency,
+                    ),
+                    color: const Color(0xFF16A34A),
+                  ),
+                ),
+              ],
+            ),
+            if (pocketSummary.pockets.isEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Belum ada kantong aktif. Buka menu Kantong untuk membuat Kantong Utama & Kantong Cash.',
+                style: textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ] else if (pocketSummary.pockets.length > 2) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final pocket in pocketSummary.pockets)
+                    Chip(
+                      label: Text(
+                        '${pocket.name}: ${CurrencyFormatter.formatRupiah(pocket.balanceMinor, currency: pocket.currency)}',
+                        style: textTheme.labelSmall,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _QuickNavigationRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -541,6 +645,16 @@ class _QuickNavigationRow extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
+        OutlinedButton.icon(
+          onPressed: () => context.push('/pockets'),
+          icon: const Icon(Icons.swap_horiz, size: 18),
+          label: const Text('Kantong & Tarik Tunai'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => context.push('/plans'),
+          icon: const Icon(Icons.event_note_outlined, size: 18),
+          label: const Text('Budgeting'),
+        ),
         OutlinedButton.icon(
           onPressed: () => context.push('/analysis'),
           icon: const Icon(Icons.analytics_outlined, size: 18),

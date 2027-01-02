@@ -1,6 +1,8 @@
 import 'package:finance_intelligence/core/errors/api_error.dart';
 import 'package:finance_intelligence/data/models/dashboard.dart';
+import 'package:finance_intelligence/data/models/monthly_plan.dart';
 import 'package:finance_intelligence/data/models/transaction.dart';
+import 'package:finance_intelligence/data/plans/monthly_plan_repository.dart';
 import 'package:finance_intelligence/data/transactions/dashboard_repository.dart';
 import 'package:finance_intelligence/features/input/dashboard_refresh_notifier.dart';
 import 'package:flutter/foundation.dart';
@@ -38,14 +40,17 @@ class DashboardController extends ChangeNotifier {
   DashboardController({
     required this._repository,
     required this._refreshNotifier,
+    this._monthlyPlanRepository,
   });
 
   final DashboardRepository _repository;
   final DashboardRefreshNotifier _refreshNotifier;
+  final MonthlyPlanRepository? _monthlyPlanRepository;
 
   DashboardSummaryModel? _summary;
   CategoryBreakdownModelResult? _categories;
   TrendModel? _trend;
+  MonthlyPlanDetailModel? _budgetPlan;
   List<TransactionModel> _transactions = const [];
 
   DashboardPeriod _period = dashboardPeriods[2];
@@ -59,6 +64,7 @@ class DashboardController extends ChangeNotifier {
   DashboardSummaryModel? get summary => _summary;
   CategoryBreakdownModelResult? get categories => _categories;
   TrendModel? get trend => _trend;
+  MonthlyPlanDetailModel? get budgetPlan => _budgetPlan;
   List<TransactionModel> get transactions => _transactions;
   DashboardPeriod get period => _period;
   bool get isLoading => _isLoading;
@@ -109,7 +115,10 @@ class DashboardController extends ChangeNotifier {
       _summary = results[0] as DashboardSummaryModel;
       _categories = results[1] as CategoryBreakdownModelResult;
       _trend = results[2] as TrendModel;
-      await _loadTransactions();
+      await Future.wait([
+        _loadTransactions(),
+        _loadBudgetPlan(),
+      ]);
     } on ApiException catch (error) {
       _errorMessage = error.message;
     } catch (_) {
@@ -117,6 +126,27 @@ class DashboardController extends ChangeNotifier {
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  /// Muat budget bulan berjalan (atau bulan lalu bila dipilih) agar realisasi
+  /// tampil langsung di dashboard utama.
+  Future<void> _loadBudgetPlan() async {
+    final planRepo = _monthlyPlanRepository;
+    if (planRepo == null) return;
+    final now = DateTime.now();
+    int year = now.year;
+    int month = now.month;
+    if (_period.key == 'bulan-lalu') {
+      final prev = DateTime(now.year, now.month - 1, 1);
+      year = prev.year;
+      month = prev.month;
+    }
+    try {
+      _budgetPlan = await planRepo.getPlanByMonth(year: year, month: month);
+    } catch (_) {
+      // Jangan gagalkan dashboard utama jika data budget gagal dimuat.
+      _budgetPlan = null;
     }
   }
 
